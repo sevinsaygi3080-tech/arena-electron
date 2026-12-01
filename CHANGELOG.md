@@ -1,5 +1,65 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.112.0] — 2026-12-01
+### Sağlamlaştırma: 7 ölçülmüş hata + 4 yeni test + deterministik yapım
+Her madde ÖLÇÜLDÜ; hiçbiri "olsa iyi olur" değil.
+
+**1. Tekrarlanabilir derleme (yeni yetenek)** — aynı kaynak artık aynı sha256'yı
+veriyor. `SOURCE_DATE_EPOCH` (varsayılan: son commit zamanı) `docker run -e` ile
+geçer; AppDir'de `find -exec touch -h` ile TÜM mtime'lar normalize edilir; SDE
+yoksa yüksek sesle uyarır. Ölçüm: iki ardışık derleme `2cdfb55a318b0131…`
+(birebir aynı). Önceki belirsizlik (depoda `767a45…`, çıktıda `76a7ec…`)
+kapandı — özet ve `.derleme-tamam` artık `kaynak` + `sde` taşıyor.
+
+**2. Atomik yapım tamamlığı** — `output/.derleme-tamam` damgası yalnız BAŞARILI
+`mv` sonrası yazılır (sürüm/electron/kaynak/sde/sha256/boyut). Eşzamanlı
+derleme `flock` ile engellenir (kilit yalnız çıktı yazan bölümü kapsar; sürüm
+doğrulama gibi erken reddirler paralel koşabilir).
+
+**3. Ön sürüm sıralaması düzeltildi** — `surum_karsilastir` ön sürüm ekini
+sözlüksel karşılaştırıyordu: `1.0.0-beta.2` vs `1.0.0-beta.10` → `+1`, yani yeni
+beta "eski" sayılıp KURULMUYORDU. Artık semver kuralı (`on_karsilastir`): sayısal
+parça sayı olarak, sayısal < alfanümerik, eksik parça daha eski.
+
+**4. Günlük sınırı gerçekten tutuyor** — üç ölçülmüş hata: (a) budama `% 200`
+sayacına bağlıydı → kısa oturumlarda hiç çalışmıyordu (dosya 24.950 satır /
+2.6 MB, sınır 1 MB), (b) "son 1000 satır" kuralı uzun satırlarda sınırı yine
+aşıyordu, (c) `chmod` dosya oluşmadan çağrılıp ENOENT ile yutuluyordu → dosya
+0664 kalıyordu. Artık yazımdan sonra bayt bütçeli budama + 0600 ile oluşturma.
+
+**5. Selftest dalgalanması kapandı (151/152)** — kök neden: engelleme sayaçları
+asenkron artıyor, sabit `await bekle()` yük altında yetmiyordu; ayrıca
+"tıklamasız harici engelleme" dalı `https://example.com` ile ölçülüyordu (o yol
+v3.31'de uygulama-içi pencere açar, sayacı ARTIRMAZ). Sayaçlar 6 sn'ye kadar
+yoklanır, dal `arena-disar-ac:` şemasıyla ölçülür. Ölçüm: 4 normal + 2 yük
+altında koşu → 6/6 `8/8`.
+
+**6. Yapım damgası ikilinin İÇİNDE** — `--appimage-info` "kaynak:
+7d07405+4a4347f81537", `--tani` "Yapım kaynağı", açılış günlüğünde `kaynak …`.
+Destek: "hangi derleme?" sorusu kullanıcıya sorulmadan yanıtlanır.
+
+**7. Ölü kod temizliği** — `benzersiz_indirme_yolu()` (main.js + betik) hiç
+çağrılmıyordu; gerçek koruma `app/indirme-yonetici.js` içindeki `benzersizYol`.
+Kopya silindi, test gerçek modülü ölçüyor (indirme-yonetici-test 16/16).
+
+### Yeni testler (hepsi diskriminatif — eski ağaçta kırılır)
+| Test | Kontrol | Ne ölçer |
+|------|---------|----------|
+| `testler/guncelleme-kaos-test.js` | 31 | bozuk manifest, yarım paket, path traversal, yabancı imza, imza/manifest sürüm uyuşmazlığı, yazılamayan hedef, rename çökmesi (.bak dolu dizin), ön sürüm sıralaması — gerçek `akis.js`+`cekirdek.js` |
+| `testler/tekrarlanabilir-derleme-test.js` | 8 | SDE geçişi, gerçek dizinde `find|touch` normalizasyonu (dizinler dahil), `ARENA_REPROD=1` ile uçtan uca |
+| `testler/gunluk-test.js` | 8 | gerçek fs ile budama: sınır, izin 0600, kuyruk korunumu, yazılamayan dizin |
+| `testler/on-kapi-test.js` | 9 | anahtar sızıntısı (`git add -f` yakalanır), main.js sürüklenmesi, bayat yama imzası, izlenen geçiciler, sürüm tutarlılığı |
+
+Ek: `paketle-test` 30→37, `apprun-genisleme-test` 24/24, `selftest-test` 30→33,
+`env-test` 15→16, `v350-test` 51/51 ("periyodik 200" ölçütü dosya-boyutu
+ölçütüne çevrildi: eski ölçüt ölçülen hatayı "doğru" sayıyordu).
+
+### Benimsenen ilkeler
+- **Commit'ler ayrı ayrı** (`92c90b9` → `4d44fbd` … `598b45c`): her düzeltme
+  kendi kanıtıyla geri alınabilir.
+- **Ölçüm yoksa yeşil yok**: yeni testlerin hepsi ya gerçek dosya sistemi ya
+  gerçek modül kullanır; atlanan kol `ATLANDI` yazar.
+
 ## [3.111.0] — 2026-12-01
 ### Kaldırma: GitHub UYGULAMA kanalı (kullanıcı: "ARENA_GITHUB_REPO diye bir şey yok, sadece Electron resmî release var")
 - Uzak arena deposu YOKTU; kanal yalnız gürültü üretiyordu: her denetimde

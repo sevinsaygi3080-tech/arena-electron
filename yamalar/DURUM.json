@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-01T21:14:30.651Z",
+  "tarih": "2026-12-01T21:29:11.484Z",
   "yigin": [
     1,
     2,
@@ -50,8 +50,8 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 14248,
-      "md5": "828ca739db3e07b0698a75e7b40e57c8"
+      "boyut": 18290,
+      "md5": "03efb11caddea23c0103fdc8723ea6ef"
     },
     "app/main.js": {
       "boyut": 282396,
@@ -59,7 +59,7 @@
     },
     "arena-ai-appimage.sh": {
       "boyut": 389836,
-      "md5": "d6f47cc33de94b8255d7ec28cb83ad5e"
+      "md5": "615132b73b5f1fb03302ec6b9cdbd5a0"
     },
     "derle-kapisi.sh": {
       "boyut": 2805,
@@ -203,7 +203,7 @@
     },
     "yamalar/OKUBENI.md": {
       "boyut": 19820,
-      "md5": "a3cdc5cd6a1cc48ef66127a3ac88688c"
+      "md5": "9b0a78a7b58d7c6641157892120a4ba7"
     },
     "yamalar/uygula.js": {
       "boyut": 30225,
@@ -248,6 +248,6 @@
     "29": "8/48",
     "30": "6/42",
     "31": "4/9",
-    "32": "16/27"
+    "32": "15/27"
   }
 }

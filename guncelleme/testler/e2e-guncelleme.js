@@ -358,10 +358,17 @@ console.log('\n--- A4) Kaza durumları ---');
 // ===========================================================================
 // B) ÜRETİM ANAHTARI — depodaki gizli anahtar ikiliyi güncelleyebiliyor mu?
 // ===========================================================================
-console.log('\n--- B) Üretim anahtarı (anahtarlar/) ---');
+console.log('\n--- B) Üretim anahtarı (offline / anahtarlar/) ---');
 const pubYol = path.join(KOK, 'anahtarlar', 'arena-ai.pub');
-const gizYol = path.join(KOK, 'anahtarlar', 'arena-ai.key');
-if (fs.existsSync(pubYol) && fs.existsSync(gizYol)) {
+// Gizli anahtar OFFLINE konumda (v3.111 sonrası); repo yolu yalnız legacy:
+// sıra: GIZLI_ANAHTAR → XDG offline → anahtarlar/ (bulunursa WARN notu).
+const gizYol = process.env.GIZLI_ANAHTAR
+  ? fs.existsSync(process.env.GIZLI_ANAHTAR) ? process.env.GIZLI_ANAHTAR : null
+  : [path.join(os.homedir(), '.local', 'share', 'arena-ai', 'anahtar', 'arena-ai.key'),
+     path.join(KOK, 'anahtarlar', 'arena-ai.key')].find((p) => fs.existsSync(p)) || null;
+if (gizYol && gizYol.includes(path.join(KOK, 'anahtarlar')))
+  not('UYARI: gizli anahtar REPO İÇİNDE (' + gizYol + ') — offline konuma taşıyın.');
+if (fs.existsSync(pubYol) && gizYol && fs.existsSync(gizYol)) {
   const pubBlob = Buffer.from(fs.readFileSync(pubYol, 'utf8').trim().split('\n')[1].trim(), 'base64');
   const pubPk = pubBlob.subarray(10);
   const gizBlob = Buffer.from(fs.readFileSync(gizYol, 'utf8').trim().split('\n')[1].trim(), 'base64');

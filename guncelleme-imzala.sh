@@ -11,8 +11,10 @@
 #     guncelleme.json
 #     guncelleme.json.minisig
 #
-#  Gizli anahtar: anahtarlar/arena-ai.key  (KİMSEYE VERİLMEZ)
-#  Genel anahtar uygulamaya GÖMÜLÜDÜR; ayrıca dağıtılmaz.
+#  Gizli anahtar: GIZLI_ANAHTAR ortam değişkeni →
+#              ~/.local/share/arena-ai/anahtar/arena-ai.key (OFFLINE, repo DIŞINDA)
+#              → anahtarlar/arena-ai.key (yalnız eski düzenek; uyarıyla).
+#  KİMSEYE VERİLMEZ. Genel anahtar uygulamaya GÖMÜLÜDÜR; ayrıca dağıtılmaz.
 #
 #  NOT: `minisign` ikilisi ARTIK ZORUNLU DEĞİL. v3.107: ikili yoksa imza
 #       guncelleme/imzala.js ile (Node crypto + saf JS BLAKE2b) aynı biçimde
@@ -36,7 +38,15 @@ PAKET="$1"
 SURUM="$2"
 CIKTI="${3:-$(cd "$(dirname "$0")" && pwd)/guncelleme-paketi}"
 BETIK_DIZINI="$(cd "$(dirname "$0")" && pwd)"
-GIZLI_ANAHTAR="${GIZLI_ANAHTAR:-$BETIK_DIZINI/anahtarlar/arena-ai.key}"
+# Gizli anahtar OFFLINE konumda aranır (v3.111 sonrası: repo ağacı dışında).
+# Sıra: GIZLI_ANAHTAR → XDG offline yolu → repo yolu (eskisi, uyarıyla).
+if [ -z "${GIZLI_ANAHTAR:-}" ]; then
+  GIZLI_ANAHTAR="${XDG_DATA_HOME:-$HOME/.local/share}/arena-ai/anahtar/arena-ai.key"
+  if [ ! -f "$GIZLI_ANAHTAR" ] && [ -f "$BETIK_DIZINI/anahtarlar/arena-ai.key" ]; then
+    GIZLI_ANAHTAR="$BETIK_DIZINI/anahtarlar/arena-ai.key"
+    bilgi "UYARI: gizli anahtar repo içinde ($GIZLI_ANAHTAR) — offline konuma taşıyın"
+  fi
+fi
 
 if [ ! -f "$PAKET" ]; then
     hata "Paket dosyası yok: $PAKET"
@@ -44,7 +54,9 @@ if [ ! -f "$PAKET" ]; then
 fi
 if [ ! -f "$GIZLI_ANAHTAR" ]; then
     hata "Gizli anahtar yok: $GIZLI_ANAHTAR"
-    hata "Üretmek için: minisign -G -W -p anahtarlar/arena-ai.pub -s anahtarlar/arena-ai.key"
+    hata "Tek seferlik: anahtarı OFFLINE konuma kopyalayın (repo dışına):"
+    hata "  mkdir -p ~/.local/share/arena-ai/anahtar && chmod 700 ~/.local/share/arena-ai/anahtar"
+    hata "  cp anahtarlar/arena-ai.key ~/.local/share/arena-ai/anahtar/ && chmod 600 ~/.local/share/arena-ai/anahtar/arena-ai.key"
     exit 1
 fi
 MINISIGN=1

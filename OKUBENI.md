@@ -342,7 +342,7 @@ reddedilir; sessizce 1.0.0'a düşmez.
 ### Anahtarlar
 
 ```
-anahtarlar/arena-ai.key   ← GİZLİ, kimseye verilmez (imzalama için)
+~/.local/share/arena-ai/anahtar/arena-ai.key   ← GİZLİ, OFFLINE (repo dışında; GIZLI_ANAHTAR ile de verilebilir)
 anahtarlar/arena-ai.pub   ← genel, uygulamaya GÖMÜLÜ (derleme sırasında)
 ```
 Genel anahtar `arena-ai-appimage.sh` içine `GUNCELLEME_GENEL_ANAHTAR` olarak yazılmıştır;

@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-11-30T11:20:48.430Z",
+  "tarih": "2026-12-01T09:08:23.218Z",
   "yigin": [
     1,
     2,
@@ -26,7 +26,11 @@
     25,
     26,
     27,
-    28
+    28,
+    29,
+    30,
+    31,
+    32
   ],
   "dosyalar": {
     ".github/workflows/canary.yml": {
@@ -42,36 +46,48 @@
       "md5": "9abd7dc3664c6778b3bf830badba23bb"
     },
     ".gitignore": {
-      "boyut": 225,
-      "md5": "fec765518b0de5107a9578572e6984ea"
+      "boyut": 400,
+      "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
+    },
+    "CHANGELOG.md": {
+      "boyut": 14248,
+      "md5": "828ca739db3e07b0698a75e7b40e57c8"
     },
     "app/main.js": {
-      "boyut": 258264,
-      "md5": "1458b8e71cd2e500cab7259eef35fe23"
+      "boyut": 280097,
+      "md5": "cdae26900ffb440908a536b650df8e67"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 357716,
-      "md5": "9e1c8c815e155d5897dbc0fee0af5cb0"
+      "boyut": 383866,
+      "md5": "f03a2cb51e56fdfe9cdd820c2b7c4c39"
     },
     "derle-kapisi.sh": {
-      "boyut": 4750,
-      "md5": "b44b05aa6dcb2ce985bd54775bbccf9b"
+      "boyut": 2805,
+      "md5": "0a5ab7f2c5f9ca13b867289ff556e3cd"
     },
     "guncelleme-imzala.sh": {
-      "boyut": 4743,
-      "md5": "43504458137e4ec97c63cddae9638997"
+      "boyut": 6575,
+      "md5": "ec55fb36d16e3626c608a4c85f8fd46c"
     },
     "guncelleme-yayinla.sh": {
-      "boyut": 4555,
-      "md5": "ad1206dfaf1a81e7bb463963b5d7851d"
+      "boyut": 5556,
+      "md5": "0e055547beb2cf6d7ebeaa20f544fd90"
+    },
+    "guncelleme/blake2b.js": {
+      "boyut": 6440,
+      "md5": "cd304ac250b5090870a3ed5b8c6ace07"
     },
     "guncelleme/cekirdek.js": {
-      "boyut": 9262,
-      "md5": "43dc8baf83ce470ee3b687b1ce1d57d3"
+      "boyut": 5674,
+      "md5": "d8c03bbe26d7464e3e51c80a54e29c4a"
+    },
+    "guncelleme/imzala.js": {
+      "boyut": 6721,
+      "md5": "8d759612ba0b0920a482bc3c2c0ed901"
     },
     "guncelleme/testler/e2e-guncelleme.js": {
-      "boyut": 25025,
-      "md5": "6ece2ae0bdaeab2e4803e1852023f3c6"
+      "boyut": 26374,
+      "md5": "c277e8453f6d9698ff88f7de11733abe"
     },
     "guncelleme/testler/e2e-guncelleme.sh": {
       "boyut": 1290,
@@ -82,12 +98,16 @@
       "md5": "ed406af2f7e04863ef6d54b4d4784092"
     },
     "guncelleme/testler/test-guncelleme.js": {
-      "boyut": 10048,
-      "md5": "58dcd43e51325f968a6eb35f637d5c73"
+      "boyut": 11224,
+      "md5": "cf7c92f51016e394668988ad11dee99b"
     },
     "scripts/electron-surum.js": {
       "boyut": 2061,
       "md5": "821d31c93165b61e5bac381e3c347fa5"
+    },
+    "testler/apprun-genisleme-test.js": {
+      "boyut": 6643,
+      "md5": "4079c6d5f5f904c00ae018413a7c2449"
     },
     "testler/bozma-test.sh": {
       "boyut": 14345,
@@ -110,24 +130,60 @@
       "md5": "8754e0c0e7437594066ca517a4b37cfa"
     },
     "testler/canary.js": {
-      "boyut": 1989,
-      "md5": "b4318aae5be5b2f1dda058b34e54e768"
+      "boyut": 1994,
+      "md5": "8f4c55d056b1b2485542b0cd5b127748"
+    },
+    "testler/cikis-test.js": {
+      "boyut": 13277,
+      "md5": "750ca62ca963bd83cb81ddd3610dde74"
+    },
+    "testler/devir-gercek-test.sh": {
+      "boyut": 8218,
+      "md5": "1893cd86e3813f892613fd4f6f7f1444"
+    },
+    "testler/devir-test.js": {
+      "boyut": 12583,
+      "md5": "0385def37c868f1b7044e5746db22bdf"
+    },
+    "testler/electron-canli-guncelleme-test.sh": {
+      "boyut": 6697,
+      "md5": "de4dc5011370e8377d4de55248b2ead2"
+    },
+    "testler/electron-devir-gercek-test.sh": {
+      "boyut": 6732,
+      "md5": "82e67d9136b3692a564db1f005617215"
+    },
+    "testler/electron-devir-test.js": {
+      "boyut": 11699,
+      "md5": "5928d2f4ee32fd35c473d54fa851531e"
     },
     "testler/electron-sha-test.js": {
       "boyut": 4214,
       "md5": "2401511da89357e1c0f97b5aafa93c57"
     },
+    "testler/elle-denetim-beklemesiz-test.js": {
+      "boyut": 5992,
+      "md5": "10519ed266967b74dc15f6ea5d348b84"
+    },
+    "testler/gercek-selftest.sh": {
+      "boyut": 14130,
+      "md5": "5c20f20899162e1f771bd1fd04ce79b3"
+    },
+    "testler/guncelleme-devir-zincir-test.js": {
+      "boyut": 11838,
+      "md5": "edff38f9b6463d89d1266d2ebcc112ab"
+    },
     "testler/hepsi.sh": {
-      "boyut": 3626,
-      "md5": "43646d38a9300a2a0376e1d274552c8a"
+      "boyut": 4689,
+      "md5": "e7f80a136b5a631025a8194cc07b0b28"
     },
     "testler/menu-test.js": {
       "boyut": 5915,
       "md5": "478600e7b0274233b4b341a87e0cf186"
     },
     "testler/paketle-test.js": {
-      "boyut": 14679,
-      "md5": "2a5d733a11c8519e02a8814167dc4377"
+      "boyut": 14730,
+      "md5": "eeece79e769df3932bd2070fce717f47"
     },
     "testler/pencere-test.js": {
       "boyut": 11342,
@@ -138,8 +194,16 @@
       "md5": "fe08bbbc69d2f0d4ebec145439b99f2f"
     },
     "testler/yayin-test.js": {
-      "boyut": 4921,
-      "md5": "471f5ded51949f69755b2305d364753f"
+      "boyut": 5511,
+      "md5": "ad05896c882263eb870ffca6d9ae948f"
+    },
+    "testler/yerel-yayin-test.sh": {
+      "boyut": 4773,
+      "md5": "ab2d8f40933bab8ef9c5aedbf8ff6063"
+    },
+    "yamalar/OKUBENI.md": {
+      "boyut": 19005,
+      "md5": "681b0c98b3deff81af4868bb96c6c7fa"
     },
     "yamalar/uygula.js": {
       "boyut": 30225,
@@ -171,15 +235,19 @@
     "16": "0/5",
     "17": "0/4",
     "18": "1/5",
-    "19": "2/4",
+    "19": "0/4",
     "20": "0/2",
     "21": "0/3",
     "22": "0/4",
-    "23": "2/4",
-    "24": "4/5",
+    "23": "1/4",
+    "24": "0/5",
     "25": "0/3",
     "26": "0/2",
     "27": "1/2",
-    "28": "0/1"
+    "28": "0/6",
+    "29": "12/48",
+    "30": "7/42",
+    "31": "4/9",
+    "32": "16/27"
   }
 }

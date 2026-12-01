@@ -58,19 +58,32 @@ function gl(mesaj) {
       // oluyordu (makinedeki her kullanıcı okuyabilir). Artık 0600.
       try { fs.chmodSync(GUNLUK_YOL, GUNLUK_IZIN); } catch { }
     }
-    // v3.50 — BOYUT: eski kod boyutu YALNIZ ilk yazmada kontrol ediyordu →
-    // uzun oturumda günlük sınırsız büyüyordu. Artık periyodik.
-    GUNLUK_YAZIM++;
-    if (GUNLUK_YAZIM % 200 === 0) {
-      try {
-        if (fs.statSync(GUNLUK_YOL).size > GUNLUK_AZAMI_BAYT) {
-          const satirlar = fs.readFileSync(GUNLUK_YOL, 'utf8').split('\n');
-          fs.writeFileSync(GUNLUK_YOL, satirlar.slice(-1000).join('\n'), { mode: GUNLUK_IZIN });
-        }
-      } catch { }
+    // v3.111 — İZİN (ölçüldü: dosya yokken chmod ENOENT ile yutuluyor ve
+    // dosya umask izniyle 0664 kalıyordu). Dosya önce 0600 ile oluşturulur.
+    if (!fs.existsSync(GUNLUK_YOL)) {
+      fs.writeFileSync(GUNLUK_YOL, '', { mode: GUNLUK_IZIN });
+      try { fs.chmodSync(GUNLUK_YOL, GUNLUK_IZIN); } catch { }
     }
+    GUNLUK_YAZIM++;
     fs.appendFileSync(GUNLUK_YOL, `[${new Date().toISOString()}] ${mesaj}\n`);
-    if (GUNLUK_YAZIM % 200 === 1) { try { fs.chmodSync(GUNLUK_YOL, GUNLUK_IZIN); } catch { } }
+    // Budama yazımdan SONRA (ölçüldü: önce yapılırsa dosya sınırı bir satır
+    // aşıp kalıyordu — 1.048.773 > 1.048.576). Sınır KESİN tutulur; kuyruk
+    // SATIR sayısıyla değil BAYT bütçesiyle alınır (sınırın 1/4'ü): uzun
+    // satırlarda "son 1000 satır" kuralı sınırı tutmuyordu.
+    try {
+      if (fs.statSync(GUNLUK_YOL).size > GUNLUK_AZAMI_BAYT) {
+        const satirlar = fs.readFileSync(GUNLUK_YOL, 'utf8').split('\n');
+        const butce = Math.floor(GUNLUK_AZAMI_BAYT / 4);
+        const secili = [];
+        let toplam = 0;
+        for (let i = satirlar.length - 1; i >= 0; i--) {
+          const b = Buffer.byteLength(satirlar[i], 'utf8') + 1;
+          if (toplam + b > butce) break;
+          secili.unshift(satirlar[i]); toplam += b;
+        }
+        fs.writeFileSync(GUNLUK_YOL, secili.join('\n'), { mode: GUNLUK_IZIN });
+      }
+    } catch { }
   } catch { /* günlük yazılamıyorsa sessiz geç */ }
   if (process.env.ARENA_DEBUG) console.log('[arena] ' + mesaj);
 }

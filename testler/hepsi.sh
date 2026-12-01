@@ -98,6 +98,7 @@ kos_node devir-test testler/devir-test.js
 kos_node guncelleme-devir-zincir testler/guncelleme-devir-zincir-test.js
 kos_node guncelleme-kaos testler/guncelleme-kaos-test.js
 kos_node tekrarlanabilir testler/tekrarlanabilir-derleme-test.js
+kos_node gunluk testler/gunluk-test.js
 kos_node electron-sha testler/electron-sha-test.js
 kos_node electron-devir testler/electron-devir-test.js
 

@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-01T10:35:41.629Z",
+  "tarih": "2026-12-01T19:24:59.135Z",
   "yigin": [
     1,
     2,
@@ -58,8 +58,8 @@
       "md5": "9ffd4f83cb5277f9e9c477e211b977ec"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 385021,
-      "md5": "daf5ce1380b3a79fbc090d9ccb5cead7"
+      "boyut": 387345,
+      "md5": "328b3db471a893684409f20645d517e4"
     },
     "derle-kapisi.sh": {
       "boyut": 2805,
@@ -150,8 +150,8 @@
       "md5": "de4dc5011370e8377d4de55248b2ead2"
     },
     "testler/electron-devir-gercek-test.sh": {
-      "boyut": 6732,
-      "md5": "82e67d9136b3692a564db1f005617215"
+      "boyut": 7009,
+      "md5": "18cd774c2751e8ab377612499336a386"
     },
     "testler/electron-devir-test.js": {
       "boyut": 11699,
@@ -174,8 +174,8 @@
       "md5": "edff38f9b6463d89d1266d2ebcc112ab"
     },
     "testler/hepsi.sh": {
-      "boyut": 6001,
-      "md5": "33ebf625d191a4a8a2412b187996677a"
+      "boyut": 6929,
+      "md5": "229737ee0a4a15220b6610ed42eb307d"
     },
     "testler/menu-test.js": {
       "boyut": 5915,

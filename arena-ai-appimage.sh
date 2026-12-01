@@ -7526,6 +7526,15 @@ fi
 echo "== 7) AppImage uretiliyor"
 export APPIMAGE_EXTRACT_AND_RUN=1
 rm -f /app/ArenaAI-x86_64.AppImage
+# v3.111 — REPRODUCIBLE: tüm AppDir mtime'ları SDE'ye çekilir; aynı kaynak
+# aynı sha'yı üretir. SDE docker run -e ile geçirilir (yoksa normalleştirme
+# yapılmaz ve summary 'sde: yok' der — sessiz varsayım yok).
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+  find "$APPDIR" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+  echo "   mtime normalizasyonu: @$SOURCE_DATE_EPOCH"
+else
+  echo "   mtime normalizasyonu YOK (SOURCE_DATE_EPOCH tanımsız)" >&2
+fi
 ARCH=x86_64 /app/appimagetool --no-appstream "$APPDIR" /app/ArenaAI-x86_64.AppImage \
     > "$LOG/appimagetool.log" 2>&1 \
     || { echo "HATA: appimagetool basarisiz"; tail -30 "$LOG/appimagetool.log"; exit 1; }
@@ -7570,6 +7579,7 @@ echo "== 9) Ozet"
   echo "  appdir   : $(du -sh "$APPDIR" | cut -f1)"
   echo "  appimage : $(du -h /app/ArenaAI-x86_64.AppImage | cut -f1)"
   echo "  kaynak   : ${KAYNAK_ID:-bilinmiyor}"
+  echo "  sde      : ${SOURCE_DATE_EPOCH:-yok}"
   echo "  sha256   : $(sha256sum /app/ArenaAI-x86_64.AppImage | cut -d' ' -f1)"
   echo "  testler  : $(grep -c '^\[selftest\] OK' "$LOG/smoke-ui.txt") kontrol gecti"
 } | tee "$LOG/summary.txt"
@@ -7647,10 +7657,14 @@ if command -v flock >/dev/null 2>&1; then
 fi
 rm -rf "$OUTPUT_DIR/work"
 mkdir -p "$OUTPUT_DIR/work"
+# v3.111 — REPRODUCIBLE BUILD: SDE varsayılanı son commitin zamanı
+SDE="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 0)}"
+bilgi "Kaynak tarihi (SDE): $SDE"
 if ! komut_logla "$LOG_DIR/paketle.log" docker run --rm \
         -e "HOST_UID=$(id -u)" -e "HOST_GID=$(id -g)" \
         -e "APP_URL=$APP_URL" \
         -e "SURUM=$SURUM" \
+        -e "SOURCE_DATE_EPOCH=$SDE" \
         -e "ELECTRON_VERSION=$ELECTRON_SURUM" \
         -e "ARENA_RUN_UI_TEST=${ARENA_RUN_UI_TEST:-}" \
         -e "ARENA_UI_TEST_TIMEOUT=${ARENA_UI_TEST_TIMEOUT:-180}" \
@@ -7692,6 +7706,7 @@ if [ -s "$OUTPUT_DIR/$APPIMAGE_ADI" ]; then
         echo "surum   : $SURUM"
         echo "electron: $ELECTRON_SURUM"
         echo "kaynak  : ${KAYNAK_ID:-bilinmiyor}"
+        echo "sde     : $SDE"
         echo "sha256  : $(sha256sum "$OUTPUT_DIR/$APPIMAGE_ADI" | cut -d' ' -f1)"
         echo "boyut   : $(stat -c %s "$OUTPUT_DIR/$APPIMAGE_ADI" 2>/dev/null || wc -c < "$OUTPUT_DIR/$APPIMAGE_ADI")"
     } > "$OUTPUT_DIR/.derleme-tamam"

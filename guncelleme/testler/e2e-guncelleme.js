@@ -78,8 +78,10 @@ function sabit(ad) {
 
 // v3.107 — BLAKE2b 32-bit lo/hi uygulaması: yardımcı işlevler ve çalışma
 // alanları da ayıklanır (isimler değişti: IV → IVLO/IVHI, M64/dondur/cikti YOK).
+// v3.111 — on_karsilastir: ön sürüm sıralaması (beta.2 < beta.10) ayrı
+// işlev; ayıklanmazsa surum_karsilastir çalışma anında ReferenceError verir.
 const ISLEVLERR = ['blakeEkle', 'blakeG', 'blakeSikistir', 'blake2b512_saf', 'minisign_dogrula', 'surum_coz',
-  'surum_karsilastir', 'manifest_dogrula', 'guncelleme_karari',
+  'on_karsilastir', 'surum_karsilastir', 'manifest_dogrula', 'guncelleme_karari',
   'guncelleme_kaynagi_oku', 'guncelleme_paketi_hazirla', 'guncelleme_atomik_yerlestir'];
 const SABITLER = ['IVLO', 'IVHI', 'SIGMA', 'blakeDurum', 'blakeMlo', 'blakeMhi'];
 

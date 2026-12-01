@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-01T20:55:27.690Z",
+  "tarih": "2026-12-01T21:14:30.651Z",
   "yigin": [
     1,
     2,
@@ -54,12 +54,12 @@
       "md5": "828ca739db3e07b0698a75e7b40e57c8"
     },
     "app/main.js": {
-      "boyut": 281436,
-      "md5": "d22c6a0af83cb914ecd9bbdded374270"
+      "boyut": 282396,
+      "md5": "21d1a5a7e1828f6d52396e74aaf0bc98"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 388876,
-      "md5": "5216136aa404fb4405e6a6ec8f15607b"
+      "boyut": 389836,
+      "md5": "d6f47cc33de94b8255d7ec28cb83ad5e"
     },
     "derle-kapisi.sh": {
       "boyut": 2805,
@@ -86,8 +86,8 @@
       "md5": "8d759612ba0b0920a482bc3c2c0ed901"
     },
     "guncelleme/testler/e2e-guncelleme.js": {
-      "boyut": 26374,
-      "md5": "c277e8453f6d9698ff88f7de11733abe"
+      "boyut": 26556,
+      "md5": "cd05497890a67c78022d42764c06b20a"
     },
     "guncelleme/testler/e2e-guncelleme.sh": {
       "boyut": 1290,

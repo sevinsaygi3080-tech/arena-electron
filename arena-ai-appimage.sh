@@ -928,6 +928,30 @@ function surum_coz(metin) {
   return { major: +m[1], minor: +m[2], patch: +m[3], on: m[4] || '' };
 }
 
+// v3.111 — ÖN SÜRÜM SIRALAMASI (ölçülen hata): ön sürüm metni SÖZLÜKSEL
+// karşılaştırılıyordu → 'beta.10' < 'beta.2' sanılıyor ve yeni beta yayını
+// "eski" diye KURULMUYORDU (1.0.0-beta.2 vs 1.0.0-beta.10 → +1 döndü).
+// Semver kuralı: nokta parçaları; sayısal parça SAYI olarak, sayısal <
+// alfanümerik, eksik parça daha eskidir.
+function on_karsilastir(a, b) {
+  const ap = String(a).split('.');
+  const bp = String(b).split('.');
+  for (let i = 0; i < Math.max(ap.length, bp.length); i++) {
+    const x = ap[i], y = bp[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const xs = /^[0-9]+$/.test(x), ys = /^[0-9]+$/.test(y);
+    if (xs && ys) {
+      if (+x !== +y) return +x < +y ? -1 : 1;
+    } else if (xs !== ys) {
+      return xs ? -1 : 1;        // sayısal tanımlayıcı alfanümerikten ÖNCE
+    } else if (x !== y) {
+      return x < y ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
 function surum_karsilastir(a, b) {
   const x = surum_coz(a);
   const y = surum_coz(b);
@@ -938,7 +962,7 @@ function surum_karsilastir(a, b) {
   if (x.on === y.on) return 0;
   if (!x.on) return 1;      // sürüm (release) > ön sürüm
   if (!y.on) return -1;
-  return x.on < y.on ? -1 : 1;
+  return on_karsilastir(x.on, y.on);
 }
 
 function guncelleme_karari(mevcut, manifest) {

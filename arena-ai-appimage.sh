@@ -66,17 +66,6 @@ bilgi() { printf '\033[36m==>\033[0m %s\n' "$*"; }
 uyari() { printf '\033[33m[UYARI]\033[0m %s\n' "$*" >&2; }
 hata()  { printf '\033[31m[HATA]\033[0m %s\n' "$*" >&2; }
 
-# v3.111 — EŞZAMANLI DERLEME KİLİDİ: iki arena-ai-appimage.sh aynı output/'
-# üzerine yazarsa biri diğerinin AppImage'ını mv'edip yarım bırakır
-# (ölçüldü: output/work/ dolu, output/ boş). flock yoksa sessizce geç.
-if command -v flock >/dev/null 2>&1; then
-    exec 200>/tmp/arena-ai-derleme.lock
-    if ! flock -n 200; then
-        hata "Başka bir derleme bu çıktıyı kullanıyor (/tmp/arena-ai-derleme.lock). Bitmesini bekle."
-        exit 1
-    fi
-fi
-
 # v3.53 — UYGULAMA SURUMU (eski hal: package.json '"version"': "1.0.0" SABITTI →
 # "yeni surum mu?" karsilastirmasi yapilamiyordu).
 #   SURUM=1.0.1 ./arena-ai-appimage.sh
@@ -7644,6 +7633,18 @@ bilgi "paketle.sh hazır"
 # Konteyneri çalıştır: AppDir + testler + AppImage üretimi
 #   Çıktı doğrudan bağlanan $OUTPUT_DIR/work dizinine yazılır (docker cp yok).
 # ----------------------------------------------------------------------------
+# v3.111 — EŞZAMANLI DERLEME KİLİDİ: iki arena-ai-appimage.sh aynı output/'
+# üzerine yazarsa biri diğerinin AppImage'ını mv'edip yarım bırakır
+# (ölçüldü: output/work/ dolu, output/ boş). Kilit yalnız ÇIKTI yazan
+# bölümü kapsar; betik erken reddirlerinde (sürüm/cevap) alınmaz — testler
+# betiği kısa yollarda paralel çağırabilir. flock yoksa sessizce geç.
+if command -v flock >/dev/null 2>&1; then
+    exec 200>/tmp/arena-ai-derleme.lock
+    if ! flock -n 200; then
+        hata "Başka bir derleme bu çıktıyı kullanıyor (/tmp/arena-ai-derleme.lock). Bitmesini bekle."
+        exit 1
+    fi
+fi
 rm -rf "$OUTPUT_DIR/work"
 mkdir -p "$OUTPUT_DIR/work"
 if ! komut_logla "$LOG_DIR/paketle.log" docker run --rm \

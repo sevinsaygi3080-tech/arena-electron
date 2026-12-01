@@ -39,7 +39,9 @@ const paketle = satirlar.slice(pB + 1, pE);
 const paketleMetin = paketle.join('\n');
 
 // --- docker run -e ile geçirilenler ---
-const dockerBolum = icerik.slice(icerik.lastIndexOf('docker run'));
+// v3.111 — DÜZELTME (ölçüldü: yorumdaki 'docker run' geçmesi lastIndexOf'u
+// kaydırdı). Ölçüt: paketle.sh'yi çalıştıran docker run bloğu.
+const dockerBolum = ((icerik.match(/docker run[\s\S]*?bash \/app\/src\/paketle\.sh/) || [''])[0]);
 const gecirilen = new Set();
 for (const m of dockerBolum.matchAll(/-e\s+"([A-Z_][A-Z0-9_]*)=/g)) gecirilen.add(m[1]);
 // HOST_UID/HOST_GID ayrı desende (tek satırda iki -e)

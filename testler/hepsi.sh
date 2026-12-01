@@ -96,6 +96,7 @@ kos_node test-cekirdek guncelleme/testler/test-cekirdek.js
 kos_node test-guncelleme guncelleme/testler/test-guncelleme.js
 kos_node devir-test testler/devir-test.js
 kos_node guncelleme-devir-zincir testler/guncelleme-devir-zincir-test.js
+kos_node guncelleme-kaos testler/guncelleme-kaos-test.js
 kos_node electron-sha testler/electron-sha-test.js
 kos_node electron-devir testler/electron-devir-test.js
 

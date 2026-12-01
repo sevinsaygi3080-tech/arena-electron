@@ -2865,22 +2865,10 @@ function dosya_adi_temizle(ad) {
 }
 
 // ---------------------------------------------------------------------------
-// v3.50 — İNDİRME HEDEFİ ÇAKIŞMASI.
-// Eski kod her zaman aynı yolu veriyordu; aynı adlı dosya varsa Electron onu
-// SESSİZCE eziyordu. Burada boş bir ad aranır: "rapor.pdf" → "rapor (1).pdf".
-// ---------------------------------------------------------------------------
-function benzersiz_indirme_yolu(klasor, ad) {
-  const tam = path.join(klasor, ad);
-  try { if (!fs.existsSync(tam)) return tam; } catch { return tam; }
-  const nokta = ad.lastIndexOf('.');
-  const kok = nokta > 0 ? ad.slice(0, nokta) : ad;
-  const uzanti = nokta > 0 ? ad.slice(nokta) : '';
-  for (let i = 1; i <= 500; i++) {
-    const deneme = path.join(klasor, kok + ' (' + i + ')' + uzanti);
-    try { if (!fs.existsSync(deneme)) return deneme; } catch { return deneme; }
-  }
-  return path.join(klasor, kok + '-' + Date.now() + uzanti);
-}
+// v3.50 — İNDİRME HEDEFİ ÇAKIŞMASI: çakışan ad "rapor (1).pdf" olur.
+// Gerçek koruma app/indirme-yonetici.js içindeki benzersizYol'dur (çağrılan).
+// Buradaki eski benzersiz_indirme_yolu kopyası ÖLÜYDÜ (hiç çağrılmıyordu) →
+// kaldırıldı; çakışma davranışı testler/indirme-yonetici-test.js'te ölçülür.
 
 // ---------------------------------------------------------------------------
 // v3.41 — İZİN KARARI: tek kaynak. Şu an HEPSİ reddedilir; test bunu ölçer.
@@ -5242,6 +5230,10 @@ function selftest_calistir() {
         `location.href = 'https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn'; true`
       ).catch(() => { });
       await bekle(2500);
+      // v3.111 — DALGALANMA DÜZELTMESİ (ölçüldü: 151/152): gezinme engelleme
+      // sayacı olayları asenkron alınıyor; yük altında 2.5 sn yetmeyebiliyor.
+      // Sayaç 6 sn'ye kadar YOKLANIR (aşağıdaki harici-sayaç yoklamasıyla aynı desen).
+      for (let _i = 0; _i < 60 && sayac.gezinmeEngellendi === 0; _i++) await bekle(100);
       const sonraUrl = pencere.webContents.getURL();
       // Sadece URL'e bakmak yetmez: gezinme GERÇEKTEN denendi mi?
       // Denendi ise ya engellendi (URL değişmedi) ya da hata sayfasına düştü.
@@ -5261,10 +5253,16 @@ function selftest_calistir() {
         await pencere.webContents.executeJavaScript(
           `window.open('https://example.com/harici-test', '_blank'); true`).catch(() => { });
         await bekle(900);
-        // (b) arena dışı gezinme denemesi
+        // (b) tıklamasız harici-engelleme dalı: arena-disar-ac: şeması
+        // tıklanmadan çalışırsa hariciEngellendi ARTAR ve gezinme durur.
+        // NOT (v3.111, ölçüldü): eskiden buraya https example.com veriliyordu;
+        // v3.31 politikası https için uygulama-içi pencere açar (sayaç artmaz)
+        // → kontrol, anlık durumdan sızan sayaca bakıyordu (dalgalanma).
         await pencere.webContents.executeJavaScript(
-          `try { location.href = 'https://example.com/gezinme-test'; } catch (e) {} true`).catch(() => { });
+          `try { location.href = 'arena-disar-ac:https://example.com/gezinme-test'; } catch (e) {} true`).catch(() => { });
         await bekle(1200);
+        // Olay sayaca asenkron düşer; 6 sn'ye kadar YOKLANIR (yoksa düşer).
+        for (let _i = 0; _i < 60 && sayac.hariciEngellendi === 0; _i++) await bekle(100);
         kontrol('kullanıcı tıklamadan harici tarayıcı AÇILMADI',
           sayac.hariciAcildi === oncekiHarici);
         kontrol('harici istekler sessizce engellendi (sayaç arttı)',

@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-01T09:08:23.218Z",
+  "tarih": "2026-12-01T10:35:41.629Z",
   "yigin": [
     1,
     2,
@@ -54,12 +54,12 @@
       "md5": "828ca739db3e07b0698a75e7b40e57c8"
     },
     "app/main.js": {
-      "boyut": 280097,
-      "md5": "cdae26900ffb440908a536b650df8e67"
+      "boyut": 280509,
+      "md5": "9ffd4f83cb5277f9e9c477e211b977ec"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 383866,
-      "md5": "f03a2cb51e56fdfe9cdd820c2b7c4c39"
+      "boyut": 385021,
+      "md5": "daf5ce1380b3a79fbc090d9ccb5cead7"
     },
     "derle-kapisi.sh": {
       "boyut": 2805,
@@ -174,8 +174,8 @@
       "md5": "edff38f9b6463d89d1266d2ebcc112ab"
     },
     "testler/hepsi.sh": {
-      "boyut": 4689,
-      "md5": "e7f80a136b5a631025a8194cc07b0b28"
+      "boyut": 6001,
+      "md5": "33ebf625d191a4a8a2412b187996677a"
     },
     "testler/menu-test.js": {
       "boyut": 5915,
@@ -202,8 +202,8 @@
       "md5": "ab2d8f40933bab8ef9c5aedbf8ff6063"
     },
     "yamalar/OKUBENI.md": {
-      "boyut": 19005,
-      "md5": "681b0c98b3deff81af4868bb96c6c7fa"
+      "boyut": 19820,
+      "md5": "a3cdc5cd6a1cc48ef66127a3ac88688c"
     },
     "yamalar/uygula.js": {
       "boyut": 30225,

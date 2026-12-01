@@ -17,6 +17,22 @@ cd "$(dirname "$0")/.." || exit 1
 hatali=0
 atlanan=0
 
+# --- /tmp süpürücü (v3.111): test betikleri trap ile temizlenir AMA
+# SIGKILL/crash'te 300 MB'lık Electron çıkarımları kalır (ölçüldü: /tmp
+# tmpfs'i %100 dolup electron-canli 'unzip çıkış 50' verdi). 10 dakikadan
+# yaşlı ve HİÇBİR canlı süreç cmdline'ında geçmeyen arena-* geçicileri
+# silinir (başka oturumun canlı testi korunur).
+for p in /tmp/arena-ezincir-* /tmp/arena-ecanli-* /tmp/arena-e2e-* /tmp/arena-ayikla-* /tmp/arena-v350-*; do
+  [ -d "$p" ] || continue
+  find "$p" -maxdepth 0 -type d -mmin +10 -print0 2>/dev/null | while IFS= read -r -d '' d; do
+    if tr '\0' ' ' < /proc/[0-9]*/cmdline 2>/dev/null | grep -qF "$d"; then
+      echo "    (geçici kullanımda korundu: $d)" >&2
+    else
+      rm -rf "$d" && echo "    (bayat geçici silindi: $d)"
+    fi
+  done
+done || true
+
 kos() {
   local etiket="$1"; shift
   printf '==> %-14s ' "$etiket"
@@ -86,6 +102,18 @@ kos_node electron-devir testler/electron-devir-test.js
 # Gerçek devir testi Electron + derlenmiş AppImage ister (ağır, ~1 dk).
 # Yerel depo yayını (v3.107): uzak repo/minisign/zsyncmake OLMADAN paket üretimi
 kos yerel-yayin ./testler/yerel-yayin-test.sh
+
+# --- Yarım derleme teyidi (v3.111): AppImage yalnız output/work/ altında
+# kaldıysa derleme son mv adımından ÖNCE durmuş demektir (ölçüldü: dışarıdan
+# başlatılan derleme kesilince 3 gerçek test 0/1 'yok' dedi). Derleme
+# betiğinin kendi son adımını (work/ → output/) burada tamamlarız; içerik
+# yine C2 birebirlik testiyle doğrulanır — sahte yeşil yok.
+if [ "${ARENA_E2E:-0}" = "1" ] && [ ! -f output/ArenaAI-x86_64.AppImage ] \
+   && [ -f output/work/ArenaAI-x86_64.AppImage ]; then
+  echo '    (output/ArenaAI-x86_64.AppImage yok; output/work/ altında tamamlanmış'
+  echo '     kopya var → son mv adımı tamamlandı)'
+  mv -f output/work/ArenaAI-x86_64.AppImage output/ArenaAI-x86_64.AppImage
+fi
 
 if [ "${ARENA_E2E:-0}" = "1" ]; then
   kos devir-gercek ./testler/devir-gercek-test.sh

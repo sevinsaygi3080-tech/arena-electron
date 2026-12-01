@@ -3166,22 +3166,10 @@ function dosya_adi_temizle(ad) {
 }
 
 // ---------------------------------------------------------------------------
-// v3.50 — İNDİRME HEDEFİ ÇAKIŞMASI.
-// Eski kod her zaman aynı yolu veriyordu; aynı adlı dosya varsa Electron onu
-// SESSİZCE eziyordu. Burada boş bir ad aranır: "rapor.pdf" → "rapor (1).pdf".
-// ---------------------------------------------------------------------------
-function benzersiz_indirme_yolu(klasor, ad) {
-  const tam = path.join(klasor, ad);
-  try { if (!fs.existsSync(tam)) return tam; } catch { return tam; }
-  const nokta = ad.lastIndexOf('.');
-  const kok = nokta > 0 ? ad.slice(0, nokta) : ad;
-  const uzanti = nokta > 0 ? ad.slice(nokta) : '';
-  for (let i = 1; i <= 500; i++) {
-    const deneme = path.join(klasor, kok + ' (' + i + ')' + uzanti);
-    try { if (!fs.existsSync(deneme)) return deneme; } catch { return deneme; }
-  }
-  return path.join(klasor, kok + '-' + Date.now() + uzanti);
-}
+// v3.50 — İNDİRME HEDEFİ ÇAKIŞMASI: çakışan ad "rapor (1).pdf" olur.
+// Gerçek koruma app/indirme-yonetici.js içindeki benzersizYol'dur (çağrılan).
+// Buradaki eski benzersiz_indirme_yolu kopyası ÖLÜYDÜ (hiç çağrılmıyordu) →
+// kaldırıldı; çakışma davranışı testler/indirme-yonetici-test.js'te ölçülür.
 
 // ---------------------------------------------------------------------------
 // v3.41 — İZİN KARARI: tek kaynak. Şu an HEPSİ reddedilir; test bunu ölçer.
@@ -5543,6 +5531,10 @@ function selftest_calistir() {
         `location.href = 'https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn'; true`
       ).catch(() => { });
       await bekle(2500);
+      // v3.111 — DALGALANMA DÜZELTMESİ (ölçüldü: 151/152): gezinme engelleme
+      // sayacı olayları asenkron alınıyor; yük altında 2.5 sn yetmeyebiliyor.
+      // Sayaç 6 sn'ye kadar YOKLANIR (aşağıdaki harici-sayaç yoklamasıyla aynı desen).
+      for (let _i = 0; _i < 60 && sayac.gezinmeEngellendi === 0; _i++) await bekle(100);
       const sonraUrl = pencere.webContents.getURL();
       // Sadece URL'e bakmak yetmez: gezinme GERÇEKTEN denendi mi?
       // Denendi ise ya engellendi (URL değişmedi) ya da hata sayfasına düştü.
@@ -5562,10 +5554,16 @@ function selftest_calistir() {
         await pencere.webContents.executeJavaScript(
           `window.open('https://example.com/harici-test', '_blank'); true`).catch(() => { });
         await bekle(900);
-        // (b) arena dışı gezinme denemesi
+        // (b) tıklamasız harici-engelleme dalı: arena-disar-ac: şeması
+        // tıklanmadan çalışırsa hariciEngellendi ARTAR ve gezinme durur.
+        // NOT (v3.111, ölçüldü): eskiden buraya https example.com veriliyordu;
+        // v3.31 politikası https için uygulama-içi pencere açar (sayaç artmaz)
+        // → kontrol, anlık durumdan sızan sayaca bakıyordu (dalgalanma).
         await pencere.webContents.executeJavaScript(
-          `try { location.href = 'https://example.com/gezinme-test'; } catch (e) {} true`).catch(() => { });
+          `try { location.href = 'arena-disar-ac:https://example.com/gezinme-test'; } catch (e) {} true`).catch(() => { });
         await bekle(1200);
+        // Olay sayaca asenkron düşer; 6 sn'ye kadar YOKLANIR (yoksa düşer).
+        for (let _i = 0; _i < 60 && sayac.hariciEngellendi === 0; _i++) await bekle(100);
         kontrol('kullanıcı tıklamadan harici tarayıcı AÇILMADI',
           sayac.hariciAcildi === oncekiHarici);
         kontrol('harici istekler sessizce engellendi (sayaç arttı)',
@@ -6727,6 +6725,10 @@ FROM ${TABAN_IMAJ}
 ARG ELECTRON_VERSION=45.4.1
 ARG ELECTRON_SHA256=e1d077c7a087d7e344350ea0c5cd2b7dc5af3d9bf7979474f38e0fc1a560b875
 ARG APP_URL=https://arena.ai
+# v3.111 — YAPIM DAMGASI: hangi kaynaktan derlendi (git + içerik parmak izi).
+# "Aynı sürüm, farklı sha256" karışıklığını kapatır (bkz. summary.txt 'kaynak').
+ARG KAYNAK_ID=bilinmiyor
+ENV KAYNAK_ID=$KAYNAK_ID
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -6874,9 +6876,15 @@ case "${ARENA_TABAN_IMAJ:-}" in
     "")         bilgi "Taban imaj: debian:trixie-slim (ETIKET — digest icin ARENA_TABAN_IMAJ='debian@sha256:…')" ;;
     *)          uyari "ARENA_TABAN_IMAJ digest ICERMIYOR ($ARENA_TABAN_IMAJ) — etiket zamanla degisebilir" ;;
 esac
+# v3.111 — yapım damgası: git kısaltması (yoksa 'gitsiz') + iki kaynak dosyanın
+# birleşik parmak izi. Aynı kaynaktan iki derleme aynı damgayı üretir, farklı
+# kaynak farklı — sha256 ile summary üzerinde birebir eşleştirilir.
+KAYNAK_ID="$(git rev-parse --short HEAD 2>/dev/null || echo gitsiz)+$(md5sum arena-ai-appimage.sh app/main.js 2>/dev/null | md5sum | cut -c1-12)"
+bilgi "Kaynak damgası: $KAYNAK_ID"
 if ! komut_logla "$LOG_DIR/docker-build.log" docker build $IM_EK_ARG \
         --build-arg "ELECTRON_VERSION=$ELECTRON_SURUM" \
         --build-arg "ELECTRON_SHA256=$ELECTRON_SHA256" \
+        --build-arg "KAYNAK_ID=$KAYNAK_ID" \
         --build-arg "APP_URL=$APP_URL" \
         --build-arg "$TABAN_ARG" \
         -t "$IM_NAME" "$APP_KAYNAK"; then
@@ -7561,6 +7569,7 @@ echo "== 9) Ozet"
   echo "  electron : $(cat "$ELDIR/version" 2>/dev/null || echo '?')"
   echo "  appdir   : $(du -sh "$APPDIR" | cut -f1)"
   echo "  appimage : $(du -h /app/ArenaAI-x86_64.AppImage | cut -f1)"
+  echo "  kaynak   : ${KAYNAK_ID:-bilinmiyor}"
   echo "  sha256   : $(sha256sum /app/ArenaAI-x86_64.AppImage | cut -d' ' -f1)"
   echo "  testler  : $(grep -c '^\[selftest\] OK' "$LOG/smoke-ui.txt") kontrol gecti"
 } | tee "$LOG/summary.txt"

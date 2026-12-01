@@ -133,32 +133,16 @@ console.log(JSON.stringify({ izin: (st.mode & 0o777).toString(8), boyut: st.size
 // =============================================================================
 console.log('  --- 3) indirme: var olan dosyanın üzerine YAZMIYOR ---');
 {
-  const fn = al('benzersiz_indirme_yolu');
-  kk('benzersiz_indirme_yolu var', !!fn);
+  // v3.111 — main.js'teki benzersiz_indirme_yolu kopyası ÖLÜYDÜ (hiç çağrılmıyor);
+  // kaldırıldı. Gerçek koruma app/indirme-yonetici.js içindeki benzersizYol;
+  // çakışma davranışı testler/indirme-yonetici-test.js'te davranışsal ölçülür.
+  kk('main.js içinde ÖLÜ benzersiz_indirme_yolu kopyası yok',
+    !/function benzersiz_indirme_yolu\(/.test(k));
+  const yonetici = fs.readFileSync(path.join(KOK, 'app', 'indirme-yonetici.js'), 'utf8');
+  kk('benzersizYol indirme-yonetici.js içinde tanımlı', /function benzersizYol\(/.test(yonetici));
+  kk('benzersizYol indirme akışında çağrılıyor', /benzersizYol\(dizin,/.test(yonetici));
   // v3.97 — will-download indirmeKur() ile delege eder; benzersiz yol modül içinde
   kk('will-download indirmeKur ile delege eder', /will-download[\s\S]{0,900}indirmeKur\(/.test(k));
-
-  const f = new Function('path', 'fs', fn + '\nreturn benzersiz_indirme_yolu;')(
-    path, fs);
-  const klasor = path.join(gecici, 'indirme');
-  fs.mkdirSync(klasor, { recursive: true });
-
-  const ilk = f(klasor, 'rapor.pdf');
-  kk('boş klasörde ad aynı kalıyor', path.basename(ilk) === 'rapor.pdf', ilk);
-
-  fs.writeFileSync(ilk, 'eski veri');
-  const ikinci = f(klasor, 'rapor.pdf');
-  kk('dosya varsa " (1)" ekleniyor', path.basename(ikinci) === 'rapor (1).pdf', ikinci);
-
-  fs.writeFileSync(ikinci, 'veri');
-  const ucuncu = f(klasor, 'rapor.pdf');
-  kk('ikinci çakışmada " (2)"', path.basename(ucuncu) === 'rapor (2).pdf', ucuncu);
-
-  const uzantisiz = f(klasor, 'arsiv');
-  kk('uzantısız ad doğru işleniyor', path.basename(uzantisiz) === 'arsiv' || path.basename(uzantisiz) === 'arsiv (1)', uzantisiz);
-
-  // ÖNEMLİ: eski dosya GERÇEKTEN duruyor mu (üzerine yazılmadı mı)
-  kk('ESKİ DOSYA BOZULMADI', fs.readFileSync(ilk, 'utf8') === 'eski veri');
 }
 
 // =============================================================================

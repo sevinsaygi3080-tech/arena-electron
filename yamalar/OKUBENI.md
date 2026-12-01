@@ -186,3 +186,14 @@ Yol boyunca bulunan gerçek kusurlar (hepsi kapandı):
 
 ## Kapsam dışı
 03, 07, 11–16 numaralı tasarım maddeleri: `TASARIM.md`.
+
+## Drive aynası (yama 32 sonrası kanal 2 — bilinçli erteleme, gerekçesiyle)
+İndirme tarafı uygulanmış (`ayna_indir_url`, `AYNA_MANIFEST_ID=...` derleme
+zamanı); yükleme tarafı yok: yayın yalnız `guncelleme-yayinla.sh` ile YEREL
+depoya yazılıyor. Drive'a yükleme kullanıcı kimliği (gdrive/rclone + `ayna`
+cihaz onayı) gerektirir; kimliksiz kod "ölçümsüz yeşil" üretirdi (v3.98 kuralı).
+Manuelizz yol (kanıtlı değil, adımlar): `guncelleme-yayinla.sh --depo`
+çıktısını Drive klasörüne yükle; uygulama `YEREL`'den okur, Drive yalnız
+`Kanıt` iken ikinci kaynaktır → Drive'a kopyalama atlanırsa kullanıcı kaybolmaz
+(yerel depo ana kanal). Otomasyon için Drive OAuth kimliği temin edilince
+`yamalar/33-drive-ayna-yayinla.patch` gerekir (yükleme + doğrulama + testle).

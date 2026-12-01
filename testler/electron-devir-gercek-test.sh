@@ -146,8 +146,14 @@ else
   olc "ana süreç KULLANICI DİZİNİ Electron'unu kullanıyor (45.5.0)" 0
 fi
 
-# 5) Günlükte sürüm satırı
+# 5) Günlükte sürüm satırı (v3.111: sabit 12 sn yerine sınırlı yoklama —
+# yük altında uygulama başlangıcı gecikebiliyor; satır hiç gelmezse düşer)
 GUNLUK="$XDG_STATE_HOME/arena-ai/uygulama.log"
+_s=0
+while [ "$_s" -lt 60 ]; do
+  grep -q "uygulama başladı .* Electron 45.5.0" "$GUNLUK" 2>/dev/null && break
+  sleep 1; _s=$((_s+1))
+done
 if grep -q "uygulama başladı .* Electron 45.5.0" "$GUNLUK" 2>/dev/null; then
   olc "günlükte Electron 45.5.0 kaydı var" 1
 else

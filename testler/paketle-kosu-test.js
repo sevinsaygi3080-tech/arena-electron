@@ -130,7 +130,11 @@ fs.writeFileSync(path.join(APPDIR, 'usr', 'lib', 'arena-ai', 'electron'),
 // Ortam: konteynerde olduğu gibi YALNIZ docker run -e ile geçirilenler +
 // temel değişkenler. Eksik bir -e varsa burada PATLAR.
 const gecirilen = new Set();
-const dockerBolum = icerik.slice(icerik.lastIndexOf('docker run'));
+// v3.111 — DÜZELTME (ölçüldü: bir yorum 'docker run' yazdığı için
+// lastIndexOf kaydırması SURUM'u yakalayamadı ve test sahte düştü).
+// Ölçüt: paketle.sh'yi GERÇEKTEN çalıştıran docker run bloğu
+// ('docker run … bash /app/src/paketle.sh' aralığına kadar).
+const dockerBolum = ((icerik.match(/docker run[\s\S]*?bash \/app\/src\/paketle\.sh/) || [''])[0]);
 for (const m of dockerBolum.matchAll(/-e\s+"([A-Z_][A-Z0-9_]*)=/g)) gecirilen.add(m[1]);
 
 const surum = (icerik.match(/^SURUM="\$\{SURUM:-([^}"]+)\}"/m) || [, '1.0.0'])[1];

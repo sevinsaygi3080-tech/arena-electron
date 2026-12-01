@@ -113,6 +113,16 @@ if [ "${ARENA_E2E:-0}" = "1" ] && [ ! -f output/ArenaAI-x86_64.AppImage ] \
   echo '    (output/ArenaAI-x86_64.AppImage yok; output/work/ altında tamamlanmış'
   echo '     kopya var → son mv adımı tamamlandı)'
   mv -f output/work/ArenaAI-x86_64.AppImage output/ArenaAI-x86_64.AppImage
+  # v3.111 damga-denetleme: derleme betiğinin bıraktığı yarım build mv ile
+  # tamamlandı → tamamlık damgasını da yaz (damga yok ⟺ yarım build)
+  {
+    echo "tamam   : $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "surum   : bilinmiyor"
+    echo "electron: bilinmiyor"
+    echo "kaynak  : hepsi-yarim-build-tamamlama"
+    echo "sha256  : $(sha256sum output/ArenaAI-x86_64.AppImage | cut -d' ' -f1)"
+    echo "boyut   : $(stat -c %s output/ArenaAI-x86_64.AppImage 2>/dev/null || wc -c < output/ArenaAI-x86_64.AppImage)"
+  } > output/.derleme-tamam
 fi
 
 if [ "${ARENA_E2E:-0}" = "1" ]; then

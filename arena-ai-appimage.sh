@@ -66,6 +66,17 @@ bilgi() { printf '\033[36m==>\033[0m %s\n' "$*"; }
 uyari() { printf '\033[33m[UYARI]\033[0m %s\n' "$*" >&2; }
 hata()  { printf '\033[31m[HATA]\033[0m %s\n' "$*" >&2; }
 
+# v3.111 — EŞZAMANLI DERLEME KİLİDİ: iki arena-ai-appimage.sh aynı output/'
+# üzerine yazarsa biri diğerinin AppImage'ını mv'edip yarım bırakır
+# (ölçüldü: output/work/ dolu, output/ boş). flock yoksa sessizce geç.
+if command -v flock >/dev/null 2>&1; then
+    exec 200>/tmp/arena-ai-derleme.lock
+    if ! flock -n 200; then
+        hata "Başka bir derleme bu çıktıyı kullanıyor (/tmp/arena-ai-derleme.lock). Bitmesini bekle."
+        exit 1
+    fi
+fi
+
 # v3.53 — UYGULAMA SURUMU (eski hal: package.json '"version"': "1.0.0" SABITTI →
 # "yeni surum mu?" karsilastirmasi yapilamiyordu).
 #   SURUM=1.0.1 ./arena-ai-appimage.sh
@@ -7667,6 +7678,23 @@ if [ -s "$OUTPUT_DIR/work/$APPIMAGE_ADI" ]; then
 elif [ -s "$OUTPUT_DIR/work/ArenaAI-x86_64.AppImage" ]; then
     mv -f "$OUTPUT_DIR/work/ArenaAI-x86_64.AppImage" "$OUTPUT_DIR/$APPIMAGE_ADI"
     chmod +x "$OUTPUT_DIR/$APPIMAGE_ADI"
+fi
+
+# v3.111 — ATOMİK TAMAMLIK DAMGASI: bu nokta, docker run + paketle.sh
+# testleri BİTTİKTEN ve mv DOLSUN (dosya var) SONRA çalışır. Damga varsa:
+# output/$APPIMAGE_ADI tam ve bu koşunun ürünüdür. Yoksa → yarım build;
+# yeniden derle. (Başarısız derlemede eski damga kaldığı son TAMAM ürününü
+# gösterir — damga yalnız başarılı derlemede güncellenir.)
+if [ -s "$OUTPUT_DIR/$APPIMAGE_ADI" ]; then
+    {
+        echo "tamam   : $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "surum   : $SURUM"
+        echo "electron: $ELECTRON_SURUM"
+        echo "kaynak  : ${KAYNAK_ID:-bilinmiyor}"
+        echo "sha256  : $(sha256sum "$OUTPUT_DIR/$APPIMAGE_ADI" | cut -d' ' -f1)"
+        echo "boyut   : $(stat -c %s "$OUTPUT_DIR/$APPIMAGE_ADI" 2>/dev/null || wc -c < "$OUTPUT_DIR/$APPIMAGE_ADI")"
+    } > "$OUTPUT_DIR/.derleme-tamam"
+    bilgi "Tamamlık damgası yazıldı: $OUTPUT_DIR/.derleme-tamam"
 fi
 
 # v3.109 — --yayinla: üretilen AppImage'ı imzalayıp yerel güncelleme

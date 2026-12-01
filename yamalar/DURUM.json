@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-01T20:01:58.107Z",
+  "tarih": "2026-12-01T20:55:27.690Z",
   "yigin": [
     1,
     2,
@@ -54,12 +54,12 @@
       "md5": "828ca739db3e07b0698a75e7b40e57c8"
     },
     "app/main.js": {
-      "boyut": 281181,
-      "md5": "69173591abadce222e2619f4330549a0"
+      "boyut": 281436,
+      "md5": "d22c6a0af83cb914ecd9bbdded374270"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 388017,
-      "md5": "ae4e78ea63d8bd30d95c3db2698493ad"
+      "boyut": 388876,
+      "md5": "5216136aa404fb4405e6a6ec8f15607b"
     },
     "derle-kapisi.sh": {
       "boyut": 2805,
@@ -106,8 +106,8 @@
       "md5": "821d31c93165b61e5bac381e3c347fa5"
     },
     "testler/apprun-genisleme-test.js": {
-      "boyut": 6643,
-      "md5": "4079c6d5f5f904c00ae018413a7c2449"
+      "boyut": 7262,
+      "md5": "d5decfeb52d092f62567af3ca65affbf"
     },
     "testler/bozma-test.sh": {
       "boyut": 14345,
@@ -182,8 +182,8 @@
       "md5": "478600e7b0274233b4b341a87e0cf186"
     },
     "testler/paketle-test.js": {
-      "boyut": 14730,
-      "md5": "eeece79e769df3932bd2070fce717f47"
+      "boyut": 15930,
+      "md5": "e4e9de3accf89fc1999cd7aa0dab7b60"
     },
     "testler/pencere-test.js": {
       "boyut": 11342,
@@ -245,8 +245,8 @@
     "26": "0/2",
     "27": "1/2",
     "28": "0/6",
-    "29": "12/48",
-    "30": "7/42",
+    "29": "8/48",
+    "30": "6/42",
     "31": "4/9",
     "32": "16/27"
   }

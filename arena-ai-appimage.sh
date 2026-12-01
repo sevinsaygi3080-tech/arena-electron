@@ -4372,6 +4372,7 @@ function tani_calistir() {
   ekle('GPU hızlandırma', GPU_ACIK ? 'AÇIK (ARENA_GPU=1)' : 'kapalı (varsayılan)');
   ekle('Kullanıcı verisi', app.getPath('userData'));
   ekle('Günlük dosyası', gunluk_dosyasi());
+  ekle('Yapım kaynağı', process.env.ARENA_KAYNAK_ID || 'bilinmiyor');
   ekle('Aktarma portu', AKTARMA_PORTU + ' (boş mu: ' + (() => {
     try { const s = require('node:net').createServer(); s.listen(AKTARMA_PORTU, '127.0.0.1'); s.close(); return 'evet'; } catch { return 'HAYIR'; }
   })() + ')');
@@ -4899,7 +4900,10 @@ if (TANI) {
   // v3.104 — Sinyal işleyicileri BURADA kurulur (Electron hazır olduktan sonra).
   // Modül yüklenirken kurulan kayıt sessizce etkisiz kalıyordu.
   try { sinyal_isleyicilerini_kur(); } catch { }
-  gl('--- uygulama başladı (sürüm ' + app.getVersion() + ', Electron ' + process.versions.electron + ')');
+  // v3.111 — yapım damgası günlükte: destek "hangi derleme" sorusunu
+  // kullanıcıya sormadan yanıtlar.
+  gl('--- uygulama başladı (sürüm ' + app.getVersion() + ', Electron ' + process.versions.electron +
+     ', kaynak ' + (process.env.ARENA_KAYNAK_ID || 'bilinmiyor') + ')');
   // v3.50: önceki oturumda SIGKILL ile kalmış çerez kopyalarını süpür
   try { eski_cerez_kopyalarini_supur(); } catch { }
   gl('DISPLAY=' + (process.env.DISPLAY || '(yok)') + ' oturum=' + (process.env.XDG_SESSION_TYPE || '?') +
@@ -7031,6 +7035,10 @@ export LD_LIBRARY_PATH="$APPDIR/usr/lib:${LD_LIBRARY_PATH:-}"
 # kullanilmiyordu → "APP_URL=... ./betik" sessizce yok sayiliyordu.
 # Buradaki deger YALNIZ varsayilandir: kullanici ARENA_URL=... ile ezebilir.
 export ARENA_URL="${ARENA_URL:-__ARENA_URL__}"
+# v3.111 — YAPIM DAMGASI: destek için çalışan ikilinin kaynağı. appimage-info
+# ve --selftest günlüğünde görünür; kullanıcı "bozuk" dediğinde hangi
+# derlemenin konuşulduğu tartışmasız olur.
+export ARENA_KAYNAK_ID="${ARENA_KAYNAK_ID:-__ARENA_KAYNAK_ID__}"
 
 if [ ! -x "$ELECTRON" ]; then
     echo "HATA: paket bozuk — Electron ikilisi yok: $ELECTRON" >&2
@@ -7110,6 +7118,7 @@ case "${1:-}" in
         echo "  site       : ${ARENA_URL:-https://arena.ai}"
         echo "  paket      : $APPDIR"
         echo "  surum      : __ARENA_APP_SURUM__"
+        echo "  kaynak     : __ARENA_KAYNAK_ID__"
         echo "  electron   : __ARENA_ELECTRON_SURUM__"
         echo "  e-kanal    : __ARENA_ELECTRON_REPO__"
         echo "  cekmece    : Goster/Gizle, Hepsi Sec, Kes, Kopyala, Yapistir, Cikis"
@@ -7327,6 +7336,9 @@ if (s.includes("__ARENA_GUNC_OZET__")) {
 }
 // v3.63 — uygulama + electron surumu (appimage-info ciktisi)
 if (s.includes("__ARENA_APP_SURUM__")) s = s.split("__ARENA_APP_SURUM__").join(appSurum);
+// v3.111 — YAPIM DAMGASI: destek için "bu ikili hangi kaynaktan" sorusunun
+// tek yanıtı. Derleme zamanındaki git kısaltması + içerik parmak izi.
+if (s.includes("__ARENA_KAYNAK_ID__")) s = s.split("__ARENA_KAYNAK_ID__").join(process.env.KAYNAK_ID || "bilinmiyor");
 if (s.includes("__ARENA_ELECTRON_SURUM__")) s = s.split("__ARENA_ELECTRON_SURUM__").join(electronSurum);
 // v3.106 — Electron kanalı deposu (appimage-info ciktisinda gorunur)
 if (s.includes("__ARENA_ELECTRON_REPO__")) s = s.split("__ARENA_ELECTRON_REPO__").join(electronRepo || "electron/electron");

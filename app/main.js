@@ -4071,6 +4071,7 @@ function tani_calistir() {
   ekle('GPU hızlandırma', GPU_ACIK ? 'AÇIK (ARENA_GPU=1)' : 'kapalı (varsayılan)');
   ekle('Kullanıcı verisi', app.getPath('userData'));
   ekle('Günlük dosyası', gunluk_dosyasi());
+  ekle('Yapım kaynağı', process.env.ARENA_KAYNAK_ID || 'bilinmiyor');
   ekle('Aktarma portu', AKTARMA_PORTU + ' (boş mu: ' + (() => {
     try { const s = require('node:net').createServer(); s.listen(AKTARMA_PORTU, '127.0.0.1'); s.close(); return 'evet'; } catch { return 'HAYIR'; }
   })() + ')');
@@ -4598,7 +4599,10 @@ if (TANI) {
   // v3.104 — Sinyal işleyicileri BURADA kurulur (Electron hazır olduktan sonra).
   // Modül yüklenirken kurulan kayıt sessizce etkisiz kalıyordu.
   try { sinyal_isleyicilerini_kur(); } catch { }
-  gl('--- uygulama başladı (sürüm ' + app.getVersion() + ', Electron ' + process.versions.electron + ')');
+  // v3.111 — yapım damgası günlükte: destek "hangi derleme" sorusunu
+  // kullanıcıya sormadan yanıtlar.
+  gl('--- uygulama başladı (sürüm ' + app.getVersion() + ', Electron ' + process.versions.electron +
+     ', kaynak ' + (process.env.ARENA_KAYNAK_ID || 'bilinmiyor') + ')');
   // v3.50: önceki oturumda SIGKILL ile kalmış çerez kopyalarını süpür
   try { eski_cerez_kopyalarini_supur(); } catch { }
   gl('DISPLAY=' + (process.env.DISPLAY || '(yok)') + ' oturum=' + (process.env.XDG_SESSION_TYPE || '?') +

@@ -151,6 +151,11 @@ else
   atlanan=$((atlanan + 1))
 fi
 
+# v3.111 — ÖN-KAPI: sızıntı/sürüklenme denetimi (anahtar repoda mı, main.js
+# kaynaktan farklı mı, yama imzası bayat mı). Testlerden SONRA koşar: kodun
+# gerçek hali üzerinde ölçüm yapar.
+kos on-kapi node testler/on-kapi-test.js
+
 echo
 # DÜZELTME: Hata varken `else` dalı YOKTU. Betik "TÜM TESTLER GEÇTİ"
 # bannerı basmadan, son komutun (echo) 0 durumuyla çıkıyordu -> CI yeşil

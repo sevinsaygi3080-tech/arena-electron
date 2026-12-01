@@ -1,0 +1,74 @@
+--- a/testler/bozma-test.sh
++++ b/testler/bozma-test.sh
+@@ -17,7 +17,9 @@
+ cp arena-ai-appimage.sh "$SB_YEDEK"
+ export PL_YEDEK=/tmp/arena-bozma-p.js.bak
+ cp app/preload.js "$PL_YEDEK"
+-trap 'cp "$YEDEK" app/main.js; cp "$PL_YEDEK" app/preload.js 2>/dev/null; [ -f /tmp/arena-bozma-s.sh.bak ] && { cp /tmp/arena-bozma-s.sh.bak arena-ai-appimage.sh; rm -f /tmp/arena-bozma-s.sh.bak; }; rm -f /tmp/arena-bozma-p.js.bak' EXIT
++export IY_YEDEK=/tmp/arena-bozma-i.js.bak
++cp app/indirme-yonetici.js "$IY_YEDEK"
++trap 'cp "$YEDEK" app/main.js; cp "$PL_YEDEK" app/preload.js 2>/dev/null; [ -f /tmp/arena-bozma-s.sh.bak ] && { cp /tmp/arena-bozma-s.sh.bak arena-ai-appimage.sh; rm -f /tmp/arena-bozma-s.sh.bak; }; cp "$IY_YEDEK" app/indirme-yonetici.js 2>/dev/null; rm -f /tmp/arena-bozma-p.js.bak' EXIT
+ kacti=0
+ denendi=0
+ HEDEF_DOSYA=app/main.js
+@@ -26,12 +28,13 @@
+   denendi=$((denendi+1))
+   cp "$YEDEK" app/main.js
+   cp "$PL_YEDEK" app/preload.js
++  cp "$IY_YEDEK" app/indirme-yonetici.js
+   # SB_YEDEK boşsa DOSYAYI BOŞALTMA — yalnızca varsa geri yükle
+   if [ -n "${SB_YEDEK:-}" ] && [ -f "$SB_YEDEK" ]; then cp "$SB_YEDEK" arena-ai-appimage.sh; else echo "  !! SB_YEDEK YOK"; kacti=$((kacti+1)); return; fi
+   python3 -c "$py" 2>/dev/null
+   # DEĞİŞİKLİK YOK = TEST O AÇIĞI GÖRMÜYOR. Eskiden bu sessizce atlanıyordu
+   # ve "DOĞRU" sayılıyordu → SAHTE YEŞİL. Artık KAÇTI sayılır.
+-  if cmp -s app/main.js "$YEDEK" && cmp -s arena-ai-appimage.sh "$SB_YEDEK"; then
++  if cmp -s app/main.js "$YEDEK" && cmp -s arena-ai-appimage.sh "$SB_YEDEK" && cmp -s app/indirme-yonetici.js "$IY_YEDEK"; then
+     echo "  ✘ KAÇTI (bozma uygulanamadı — desen eşleşmedi): $ad"
+     kacti=$((kacti+1)); return
+   fi
+@@ -45,10 +48,11 @@
+   denendi=$((denendi+1))
+   cp "$YEDEK" app/main.js
+   cp "$PL_YEDEK" app/preload.js
++  cp "$IY_YEDEK" app/indirme-yonetici.js
+   if [ ! -f "$SB_YEDEK" ]; then echo "  !! SB_YEDEK YOK"; kacti=$((kacti+1)); return; fi
+   cp "$SB_YEDEK" arena-ai-appimage.sh
+   python3 "$py" 2>/dev/null
+-  if cmp -s app/main.js "$YEDEK" && cmp -s arena-ai-appimage.sh "$SB_YEDEK" && cmp -s app/preload.js "$PL_YEDEK"; then
++  if cmp -s app/main.js "$YEDEK" && cmp -s arena-ai-appimage.sh "$SB_YEDEK" && cmp -s app/preload.js "$PL_YEDEK" && cmp -s app/indirme-yonetici.js "$IY_YEDEK"; then
+     echo "  ✘ KAÇTI (bozma uygulanamadı — desen eşleşmedi): $ad"
+     kacti=$((kacti+1)); return
+   fi
+@@ -167,12 +171,16 @@
+ # ---------- v3.47: selftest eşiği ----------
+ dene "eşik yanlış hesaplandı (statik sayı kullanıldı)" "
+ s=open('app/main.js',encoding='utf-8').read()
+-s=s.replace('const SELFTEST_EN_AZ_KONTROL = 127;     // çalışma anında beklenen alt sınır','const SELFTEST_EN_AZ_KONTROL = 135;')
++s=open('app/main.js',encoding='utf-8').read()
++i=s.index('const SELFTEST_EN_AZ_KONTROL = '); j=s.index(';', i)
++s=s[:i]+'const SELFTEST_EN_AZ_KONTROL = 999'+s[j:]
+ open('app/main.js','w',encoding='utf-8').write(s)" selftest-test
+ 
+ dene "eşik koruması kaldırıldı (çok gevşek)" "
+ s=open('app/main.js',encoding='utf-8').read()
+-s=s.replace('const SELFTEST_EN_AZ_KONTROL = 127;     // çalışma anında beklenen alt sınır','const SELFTEST_EN_AZ_KONTROL = 10;')
++s=open('app/main.js',encoding='utf-8').read()
++i=s.index('const SELFTEST_EN_AZ_KONTROL = '); j=s.index(';', i)
++s=s[:i]+'const SELFTEST_EN_AZ_KONTROL = 10'+s[j:]
+ open('app/main.js','w',encoding='utf-8').write(s)" selftest-test
+ 
+ dene "kopya kontrol geri eklendi (ana yolda aynı iş)" "
+@@ -209,10 +217,9 @@
+ open('app/main.js','w',encoding='utf-8').write(s)" v350-test
+ 
+ dene "indirme cakismasi kaldirildi (uzerine yazar)" "
+-s=open('app/main.js',encoding='utf-8').read()
+-s=s.replace('''const hedef = benzersiz_indirme_yolu(
+-        app.getPath('downloads') || require('node:os').homedir(), ad);''','''const hedef = path.join(app.getPath('downloads') || require('node:os').homedir(), ad);''')
+-open('app/main.js','w',encoding='utf-8').write(s)" v350-test
++s=open('app/indirme-yonetici.js',encoding='utf-8').read()
++s=s.replace('const onerilenYol = benzersizYol(dizin, ad);','const onerilenYol = dizin + \"/\" + ad;')
++open('app/indirme-yonetici.js','w',encoding='utf-8').write(s)" indirme-yonetici-test
+ 
+ dene "cokme dongusu siniri kaldirildi (sinirsiz kurtarma)" "
+ s=open('app/main.js',encoding='utf-8').read()

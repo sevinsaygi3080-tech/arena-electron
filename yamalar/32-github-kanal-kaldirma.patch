@@ -1,0 +1,896 @@
+From: arena build bot
+Subject: [patch 32] GitHub UYGULAMA kanali tamamen kaldirildi (v3.111.0)
+
+Kullnici: "ARENA_GITHUB_REPO diye bir sey yok, sadece electron resmi
+release var". Uzak arena deposu bulunmadigindan kanal yalniz gurutlu
+uretiyordu ("GitHub'de yeni surum var: 45.5.0 (yalniz surum bilgisi)").
+
+Silinen: ARENA_GITHUB_REPO (kabuk + __ARENA_GITHUB_REPO__ yer tutucusu +
+docker -e gecirisi + node yer tutucu blogu), github_acik_mi(),
+guncelleme_github_denetle(), guncelleme_github_indir(), denetle akisindaki
+githubYeni dallari (~130 satir; app/main.js -8460 bayt).
+
+Kalan kanal sirasi: 0) Electron calisma zamani (resmi electron/electron,
+ARENA_ELECTRON_REPO — AYNEN DURUYOR) -> 1) yerel imzali depo -> 2) Drive
+aynasi. Betik surumu 3.109.0 -> 3.111.0 (3.110 elle-denetim yamasiyla).
+
+Testler (diskriminatif — eski agacta KIRILIR): paketle-test 30/30,
+guncelleme-devir-zincir 56/56, test-guncelleme 37/37, electron-devir 32/32.
+
+TABAN: v3.110 sonrasi agac (yamalar 01-31). Not: v3.109 degisiklikleri
+(dialog ice aktarimi, --yayinla, gizli pencere devri, devir-durum tasima)
+31'in tabanina gomuludur; ayri yama uretilmedi — 3.109.0 derlemesi ve
+test takimiyla kanitlidir.
+
++BONUS: testler/electron-devir-gercek-test.sh duzeltildi — ana surec filtresi
++'resources/app' iceren cmdline'i aradi; DeepAI'nin kendi deepai-code
++sureci (…/resources/app.asar/…) da esleserek yanlis sonuc uretti (olculdu).
++Olcut artik izole kullanici dizinindeki $HEDEF/electron binary'si + --type=
++yoklugu. 6/6 gecti.
+
+Dogrulama: patch -p1 uygulanmis kopya canli agacla bayt-bayt ayni (cmp).
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -34,7 +34,7 @@
+ ELECTRON_SURUM_VARSAYILAN="45.4.1"
+ ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
+ # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
+-BETIK_SURUM="3.109.0"
++BETIK_SURUM="3.111.0"
+ SURUM_VARSAYILAN="$BETIK_SURUM"
+ if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
+ # Varsayilan surumun resmi sha256 si (v45.4.1). Baska surumde kullanilmaz.
+@@ -125,12 +125,9 @@
+     *) hata "GUNCELLEME_GENEL_ANAHTAR gecersiz (RWS ile baslamali)"; exit 1 ;;
+ esac
+ 
+-# v3.97 — GUNCELLEME DENETLEME icin GitHub repo (owner/repo).
+-# Arena AI icin kendi repo yok -> electron/electron release'leri kontrol edilir.
+-# v3.107 — VARSAYILAN KAPALI. Uzak arena deposu yoksa (bu projenin durumu)
+-# uygulama güncellemesi YEREL depodan gelir; electron/electron'a düşmek
+-# "GitHub'de yeni sürüm var: 45.5.0" gibi anlamsız günlük üretiyordu.
+-ARENA_GITHUB_REPO="${ARENA_GITHUB_REPO:-kapali}"
++# v3.111 — ARENA_GITHUB_REPO KALDIRILDI. Uzak arena deposu yoktur; uygulama
++# güncellemesi yalnız YEREL imzalı depodan (+ isterseniz Drive aynası) gelir.
++# Electron çalışma zamanı kanalı ayrıdır: ARENA_ELECTRON_REPO (aşağıda).
+ 
+ # v3.106 — ELECTRON KANALI AYRI DEPO (varsayilan electron/electron).
+ # NEDEN: Electron surumu uygulama deposunun en son etiketiyle karistiriliyordu;
+@@ -231,7 +228,7 @@
+ # gercekten yeni surum oldugunu tek bakista gosterir.
+ #   (Yasanan sorun: eski betik/onbellek yuzunden eski main.js paketlenmisti.)
+ # ----------------------------------------------------------------------------
+-if [ -z "${SURUM:-}" ]; then SURUM=3.109.0; fi
++if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
+ # v3.57 — OLCULMUS TUTARSIZLIK (kullanici gunlugunde): banner "203743 bayt"
+ # diyordu ama konteynere giren dosya 203782 baytti. Neden: burada HAM heredoc
+ # sayiliyordu; oysa paketleme __ARENA_PUBKEY__ yer tutucusunu (16 bayt) gercek
+@@ -1031,23 +1028,24 @@
+ const AYNA_INDIR_UC = 'https://drive.google.com/uc?export=download&id=%s&confirm=t';
+ 
+ // ---------------------------------------------------------------------------
+-// v3.97 — GUNCELLEME DENETLEME SIRA: 1) GitHub release, 2) yerel klasor, 3) Drive aynasi
+-// Derleme zamani: ARENA_GITHUB_REPO=owner/repo ./arena-ai-appimage.sh
+-const ARENA_GITHUB_REPO = process.env.ARENA_GITHUB_REPO || '__ARENA_GITHUB_REPO__';
+-const ARENA_GITHUB_ACIK =
+-  !!ARENA_GITHUB_REPO && ARENA_GITHUB_REPO.indexOf('__ARENA_') !== 0;
+-
+-function github_acik_mi() {
+-  if (process.env.ARENA_GITHUB_KAPALI === '1') return false;   // --sade / test icin
+-  return ARENA_GITHUB_ACIK;
+-}
++// v3.111 — UYGULAMA GUNCELLEME KANALI: 1) yerel klasor (imzali paket),
++// 2) Drive aynasi. GitHub UYGULAMA kanali TAMAMEN KALDIRILDI.
++//
++// NEDEN (kullanici, 2026-12-01): "ARENA_GITHUB_REPO diye bir sey yok, sadece
++// electron resmi release var." Arena'nin uzak deposu YOKTU; kanal yalnizca
++// gurultu uretiyordu: 'GitHub'de yeni surum var: 45.5.0 (AppImage varligi
++// yok)' — cunku ARENA_GITHUB_REPO electron/electron'a dusuyordu ve orada
++// AppImage paketi hic olmadı. Electron CALISMA ZAMANI kanali (asagidaki
++// ARENA_ELECTRON_REPO) aynen kalir; o resmi electron/electron release'lerini
++// okur ve gercekten urun verir.
+ 
+ // v3.106 — ELECTRON KANALI AYRI DEPO.
+ // Derleme zamani: ARENA_ELECTRON_REPO=owner/repo (varsayilan electron/electron)
+ // v3.105'e kadar Electron surumu UYGULAMA deposunun en son etiketinden okunuyordu:
+ // kendi deponuza v3.100.0 etiketi koydugunuzda "en son surum 3.100.0" oluyor,
+ // 45.4.1'den ESKI sayiliyor ve calisma zamani yukseltmesi HIC tetiklenmiyordu.
+-// Artik iki eksen bagimsiz: uygulama = ARENA_GITHUB_REPO, Electron = burasi.
++// v3.111: uygulama kanali YEREL (imzali paket) + Drive aynasi; uzak GitHub
++// kanali yok. Bu kanal tek uzak kaynaktir: resmî Electron release'leri.
+ const ARENA_ELECTRON_REPO = process.env.ARENA_ELECTRON_REPO || '__ARENA_ELECTRON_REPO__';
+ function electron_kanali_acik_mi() {
+   if (process.env.ARENA_ELECTRON_KAPALI === '1') return false;   // --sade / test icin
+@@ -1416,132 +1414,10 @@
+   return { durum: 'yok', kurulu: kurulu, neden: ag.neden || 'ağ ve önbellek yok' };
+ }
+ 
+-// GitHub API'den en son release'i getirir ve surumu karsilastirir.
+-// Kimlik gerektirmeyen (unauthenticated) istek icin oran siniri uygulidir,
+-// ama sadece surum denetimi (kucuk JSON) icin yeterlidir.
+-async function guncelleme_github_denetle(elle) {
+-  if (!github_acik_mi()) return { durum: 'kapali' };
+-
+-  const parca = ARENA_GITHUB_REPO.split('/');
+-  if (parca.length !== 2 || !parca[0] || !parca[1]) {
+-    return { durum: 'hata', neden: 'ARENA_GITHUB_REPO gecersiz (owner/repo bekliyor, alindi: ' + ARENA_GITHUB_REPO + ')' };
+-  }
+-
+-  const adres = 'https://api.github.com/repos/' + parca[0] + '/' + parca[1] + '/releases/latest';
+-  return new Promise((cozum) => {
+-    let veri = '';
+-    let istek;
+-    try {
+-      istek = https.get(adres, {
+-        headers: { 'User-Agent': 'ArenaAI-Updater' },
+-        timeout: 60000,
+-      }, (yanit) => {
+-        yanit.on('data', (c) => { veri += c; });
+-        yanit.on('end', () => {
+-          if (yanit.statusCode !== 200) {
+-            try { yanit.resume(); } catch { }
+-            return cozum({ durum: 'hata', neden: 'GitHub API HTTP ' + yanit.statusCode });
+-          }
+-          let nesne;
+-          try { nesne = JSON.parse(veri); } catch (e) {
+-            return cozum({ durum: 'hata', neden: 'GitHub API JSON: ' + ((e && e.message) || e) });
+-          }
+-          const tag = String(nesne.tag_name || '').replace(/^v/, '');
+-          if (!surum_coz(tag)) {
+-            return cozum({ durum: 'hata', neden: 'GitHub surum cozulamadi: ' + tag });
+-          }
+-          // v3.102 — SÜRÜM KARARI UYGULAMA SÜRÜMÜYLE YAPILIR.
+-          // v3.101'e kadar tag, KURULU ELECTRON sürümüyle karşılaştırılıyordu.
+-          // Sonuç: kendi deponuza v3.100.0 etiketi koyduğunuzda 3.100.0 < 45.4.1
+-          // olduğu için "eski" sayılıyor ve HİÇBİR bildirim çıkmıyordu; paket
+-          // indirme dalına (durum === 'yeni') hiç girilmiyordu. Artık karar
+-          // app.getVersion() ile verilir, Electron sürümü ayrı bir eksendir.
+-          const paketVar = Array.isArray(nesne.assets) && nesne.assets.some(
+-            (a) => a && a.name && String(a.name).toLowerCase().endsWith('.appimage'));
+-          const karar = guncelleme_karari(app.getVersion(), { surum: tag });
+-          cozum({ durum: karar.durum, surum: tag, paketVar: paketVar, release: nesne });
+-        });
+-      });
+-    } catch (e) { return cozum({ durum: 'hata', neden: 'GitHub istek: ' + ((e && e.message) || e) }); }
+-    istek.on('timeout', () => { try { istek.destroy(); } catch { } cozum({ durum: 'hata', neden: 'GitHub zaman asimi' }); });
+-    istek.on('error', (e) => cozum({ durum: 'hata', neden: 'GitHub ag: ' + ((e && e.message) || e) }));
+-  });
+-}
+-
+-// GitHub release'dan AppImage varligini indirir ve yukleme icin hazirlar.
+-// Dondurur: { durum: 'indirildi', manifest: { surum, dosya, sha256 }, klasor }
+-//           veya { durum: 'hata', neden: ... }
+-async function guncelleme_github_indir(release, elle) {
+-  if (!release || !release.assets) {
+-    return { durum: 'hata', neden: 'GitHub release\'de varlik listesi yok' };
+-  }
+-
+-  const assets = release.assets;
+-
+-  // AppImage varligini bul (buyuk harf/kucuk harf dusunmez)
+-  const appImageAsset = assets.find((a) => a.name && a.name.toLowerCase().endsWith('.appimage'));
+-  if (!appImageAsset) {
+-    return { durum: 'hata', neden: 'GitHub release\'de AppImage varligi bulunamadi' };
+-  }
+-
+-  const klasor = guncelleme_klasoru();
+-  try { fs.mkdirSync(klasor, { recursive: true, mode: 0o700 }); } catch { }
+-
+-  const dosyaAdi = appImageAsset.name;
+-  const paketYol = path.join(klasor, dosyaAdi);
+-
+-  // v3.99 — ÖNCE DELTA: yayında aynı adlı .zsync varsa yalnız değişen bloklar iner.
+-  let delta = { basarili: false, neden: 'yayında .zsync yok' };
+-  const zsyncVarlik = assets.find((a) => a.name === dosyaAdi + '.zsync');
+-  const tohum = guncelleme_hedef_dosya();
+-  if (zsyncVarlik && tohum) {
+-    delta = await zsync_indir(zsyncVarlik.browser_download_url, paketYol, tohum);
+-    if (delta.basarili) gl('güncelleme: zsync deltası indirildi (tohum: kurulu AppImage)');
+-    else gl('güncelleme: zsync atlandı — ' + delta.neden + ' (tam indirme)');
+-  } else if (zsyncVarlik && !tohum) {
+-    gl('güncelleme: .zsync var ama tohum yok (APPIMAGE tanımsız) — tam indirme');
+-  }
+-
+-  // Delta başarısızsa tam indirme (davranış eskisiyle aynı).
+-  if (!delta.basarili) {
+-    const indir = await ayna_indir_url(
+-      appImageAsset.browser_download_url,
+-      paketYol,
+-      elle ? (b) => {
+-        try { dialog_yerine_bildirim('Güncelleme indiriliyor', 'GitHub — ' + Math.round(b / 1024 / 1024) + ' MB'); } catch { }
+-      } : undefined,
+-      0,
+-      0
+-    );
+-    if (!indir.basarili) {
+-      return { durum: 'hata', neden: 'GitHub indirme: ' + indir.neden };
+-    }
+-  }
+-
+-  // SHA256 hesapla (manifest icin)
+-  const icerik = fs.readFileSync(paketYol);
+-  const sha = crypto.createHash('sha256').update(icerik).digest('hex');
+-
+-  // .minisig varsa indir (imza dogrulama paketle_hazirla'da yapilir)
+-  const sigAsset = assets.find((a) => a.name === dosyaAdi + '.minisig');
+-  let imzaYol = null;
+-  if (sigAsset) {
+-    const imzaHedef = paketYol + '.minisig';
+-    const indirSig = await ayna_indir_url(sigAsset.browser_download_url, imzaHedef);
+-    if (indirSig.basarili) imzaYol = imzaHedef;
+-  }
+-
+-  const manifest = {
+-    surum: String(release.tag_name || '').replace(/^v/, ''),
+-    dosya: dosyaAdi,
+-    sha256: sha,
+-    imza: imzaYol
+-  };
+-
+-  gl('güncelleme: GitHub\'dan indirildi ' + dosyaAdi + ' (' + icerik.length + ' bayt, sha256=' + sha.slice(0, 16) + '...)');
+-
+-  return { durum: 'indirildi', manifest: manifest, klasor: klasor };
+-}
++// v3.111 — NOT: 'guncelleme_github_denetle' ve 'guncelleme_github_indir'
++// KALDIRILDI (GitHub uygulama kanali yok; bkz. ARENA_GITHUB_REPO kaldirma
++// gerekcesi yukarida). zsync_indir araci kaldi: uzak ayna/yayin .zsync
++// uretmeye devam ediyor, elle delta guncelleme icin kullanilabilir.
+ 
+ // Tek bir dosyayi HTTPS ile indirir. Yeniden baslatilabilir (Range).
+ function ayna_indir(dosyaId, hedefYol, ilerleme, _yonSayisi) {
+@@ -1950,62 +1826,10 @@
+     }
+   }
+   // -------------------------------------------------------------------------
+-  // 1) GitHub release (kullanici istedigi sirada ilk adim — sadece BILDIRIM,
+-  //    yerel klasor ve Drive'i ENGELLEMEZ)
+-  // -------------------------------------------------------------------------
+-  let githubYeni = false;
+-  let githubSurum = null;
+-  if (github_acik_mi()) {
+-    let github;
+-    try { github = await guncelleme_github_denetle(elle); }
+-    catch (e) { github = { durum: 'hata', neden: 'github: ' + ((e && e.message) || e) }; }
+-    if (github.durum === 'hata') {
+-      GUNCELLEME_DURUM.hata = github.neden;
+-      gl('güncelleme: GITHUB HATASI — ' + github.neden);
+-      if (elle) { try { dialog_yerine_bildirim('Hata: ' + github.neden); } catch { } }
+-      // GitHub hatasi gercekten engellemez: siradaki kaynaga devam
+-    } else if (github.durum === 'yeni') {
+-      githubYeni = true;
+-      githubSurum = github.surum;
+-      gl('güncelleme: GitHub\'de yeni sürüm var: ' + github.surum +
+-         (github.paketVar ? ' (kurulabilir AppImage paketi var)' : ' (yalnız sürüm bilgisi — AppImage varlığı yok)'));
+-      // AppImage yükseltmesi yalnız depo gerçekten AppImage yayımlıyorsa denenir
+-      // (electron/electron yayımlamaz — eskiden her denetimde boşuna deniyordu).
+-      const appImageVar = !!github.paketVar;   // v3.102 — tek yerde hesaplanır
+-      if (!appImageVar) {
+-        gl('güncelleme: GitHub yayınında AppImage varlığı yok — kurulum yerel kaynaktan');
+-      } else {
+-        try {
+-          const hazir = await guncelleme_github_indir(github.release, elle);
+-          if (hazir.durum === 'indirildi') {
+-            GUNCELLEME_DURUM.bulunan = {
+-              surum: hazir.manifest.surum,
+-              manifest: hazir.manifest,
+-              kaynak: hazir.klasor
+-            };
+-            gl('güncelleme: GitHub paketi yukleme icin hazir — ' + hazir.manifest.dosya);
+-            // v3.102 — BURADA DÖN. v3.101'e kadar akış aşağı devam ediyordu:
+-            // yerel klasörde imzalı guncelleme.json olmadığı için "kaynak yok"
+-            // dalına düşüyor ve `GUNCELLEME_DURUM.bulunan = null` ile indirilen
+-            // paket ÇÖPE gidiyordu. Kullanıcı 109 MB indirip hiçbir şey görmüyordu.
+-            guncelleme_bildir_ve_sor(elle);
+-            guncelleme_menuyu_guncelle();
+-            return { durum: 'yeni', surum: hazir.manifest.surum, kaynak: hazir.klasor };
+-          } else {
+-            gl('güncelleme: GitHub indirme basarisiz — ' + hazir.neden);
+-          }
+-        } catch (e) {
+-          gl('güncelleme: GitHub indirme istisnasi — ' + ((e && e.message) || e));
+-        }
+-      }
+-
+-      guncelleme_menuyu_guncelle();
+-    } else {
+-      // ayni / eski -> GitHub'da yeni surum yok
+-      if (elle) { try { dialog_yerine_bildirim('Zaten güncel', 'Electron sürümü ' + (process.versions.electron || 'bilinmiyor') + ' — GitHub release\'de yeni sürüm yok.'); } catch { } }
+-      guncelleme_menuyu_guncelle();
+-    }
+-  }
++  // v3.111 — ESKI "1) GitHub release" BLOGU KALDIRILDI. Uzak arena deposu
++  // yok; kanal yalniz gurultu ('GitHub'de yeni surum var: 45.5.0') ve
++  // bosuna asset taramasi uretiyordu. Sira artik: 1) yerel klasor,
++  // 2) Drive aynasi. (Calisma zamani Electron kanali 0) adiminda, bagimsiz.)
+ 
+   // -------------------------------------------------------------------------
+   // 2) Yerel klasor (AppImage guncelleme paketi icin kaynak)
+@@ -2036,7 +1860,7 @@
+       GUNCELLEME_DURUM.hata = 'Kaynaktaki sürüm (' + karar.surum + ') kuruludan (' + mevcut + ') ESKİ — kurulmadı.';
+       gl('güncelleme: sürüm düşürme reddedildi (' + karar.surum + ' < ' + mevcut + ')');
+       if (elle) { try { dialog_yerine_bildirim('Hata: ' + GUNCELLEME_DURUM.hata); } catch { } }
+-    } else if (elle && !githubYeni && !(elektronCalisma && elektronCalisma.surum)) {
++    } else if (elle && !(elektronCalisma && elektronCalisma.surum)) {
+       try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { }
+     }
+     guncelleme_menuyu_guncelle();
+@@ -2065,23 +1889,14 @@
+     // İkincisi YANLIŞ: kaynak var (GitHub). Eksik olan yalnız KURULABİLİR AppImage paketi.
+     // Artık ikinci bildirim yok; kurulum yolu tek satır günlüğe yazılır.
+     GUNCELLEME_DURUM.bulunan = null;
+-    // v3.106 — Electron devri ARTIK githubYeni'ye BAĞLI DEĞİL: uygulama deposu
+-    // güncel olsa bile çalışma zamanı kurulmuş olabilir. Bu durumda "kaynak yok"
+-    // hatası göstermek yanlış olurdu.
++    // v3.106 — Electron devri UYGULAMA kanalindan bagimsiz. v3.111 — uygulama
++    // GitHub kanali kaldirildi; "githubYeni" durumu artik mevcut degil.
+     if (elektronCalisma && elektronCalisma.surum) {
+-      if (githubYeni) GUNCELLEME_DURUM.hata = null;
+       gl('güncelleme: AppImage paketi yok — Electron ' + elektronCalisma.surum +
+          ' çalışma zamanı kuruldu, boşta devirle etkinleşecek (yeniden derleme gerekmez)');
+       guncelleme_menuyu_guncelle();
+       return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + elektronCalisma.surum + ' çalışma zamanı kuruldu)' };
+     }
+-    if (githubYeni) {
+-      GUNCELLEME_DURUM.hata = null;
+-      gl('güncelleme: kurulabilir AppImage paketi yok (yerel klasörde imzalı güncelleme.json yok, Drive aynası kapalı) — GitHub\'da Electron ' + githubSurum + ' hazır' +
+-         (elektronCalisma && elektronCalisma.neden ? ', çalışma zamanı da kurulamadı: ' + elektronCalisma.neden : ', kurulum için yeniden derleme gerekir'));
+-      guncelleme_menuyu_guncelle();
+-      return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + githubSurum + ' hazır)' };
+-    }
+     gl('güncelleme: kaynak yok (yerel klasör yok ve Drive aynası kapalı)');
+     GUNCELLEME_DURUM.hata = 'güncelleme kaynağı yok';
+     if (elle) { try { dialog_yerine_bildirim('Güncelleme kaynağı yok',
+@@ -2111,7 +1926,7 @@
+ 
+   if (ayna.durum === 'guncel') {
+     GUNCELLEME_DURUM.bulunan = null;
+-    if (elle && !githubYeni) { try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { } }
++    if (elle) { try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { } }
+     guncelleme_menuyu_guncelle();
+     return { durum: 'ayni', surum: mevcut };
+   }
+@@ -7537,25 +7352,9 @@
+ m = m.split("__ARENA_AYNA_MANIFEST_ID__").join(aynaManifest);
+ m = m.split("__ARENA_AYNA_MANIFEST_IMZA_ID__").join(aynaManifestImza);
+ 
+-// v3.100 — GitHub deposu yer tutucusu.
+-// OLCULDU (v3.99): docker run bu degiskeni konteynere GECIRMIYORDU; deger hep
+-// bos kaliyor, yer tutucu sessizce bosaltiliyor ve derleme "github = kapali"
+-// diyordu. Artik: (a) deger konteynere gecirilir, (b) desenle dogrulanir
+-// (JS tek tirnak icine gomuluyor), (c) bos/gecersizse yer tutucu KORUNUR.
+-// DIKKAT: bu blok `node -e` icinde TEK TIRNAK arasinda yasar; buraya kesme
+-// isareti yazmayin (v3.99’da yazildi, derleme kirlendi).
+-const githubRepoHam = String(process.env.ARENA_GITHUB_REPO || "").trim();
+-// v3.107 — UZAK ARENA DEPOSU OLMAYAN KURULUM: "kapali" degeri GitHub kanalini
+-// kapatir (yerel depo yolu tek kaynak olarak kalir). Bos birakmak varsayilana
+-// (electron/electron) duser; bu yuzden ACIK bir kapatma degeri gerekiyordu.
+-const githubKanalKapali = /^(kapali|kapalı|off|yok|none)$/i.test(githubRepoHam);
+-const githubRepo = !githubKanalKapali && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(githubRepoHam) ? githubRepoHam : "";
+-if (githubRepoHam && !githubRepo && !githubKanalKapali) {
+-  console.error("UYARI: ARENA_GITHUB_REPO gecersiz (owner/repo bekleniyor), yok sayildi: " + githubRepoHam);
+-}
+-if (githubRepo) {
+-  m = m.split("__ARENA_GITHUB_REPO__").join(githubRepo);
+-}
++// v3.111 — GitHub UYGULAMA kanali kaldirildi: eski GITHUB yer tutucusu
++// artik main.js govdesinde YOK (paketle-test dogrular). Electron kanali asagida.
++
+ 
+ // v3.106 — ELECTRON KANALI: AYRI depo. Varsayilan electron/electron; kapali
+ // (ARENA_ELECTRON_REPO=kapali) ise kanal kapanir. Uygulama deposu ne olursa
+@@ -7578,7 +7377,6 @@
+ console.log("   ayna = " + ((aynaManifest && aynaManifestImza)
+   ? ("ACIK (manifest " + aynaManifest + ")")
+   : "kapali (yerel klasor)"));
+-console.log("   github = " + (githubRepo ? ("ACIK (" + githubRepo + ")") : "kapali (yerel depo yolu kullanilacak)"));
+ ' "$APPDIR/usr/lib/arena-ai/resources/app/package.json" \
+   "$APPDIR/usr/lib/arena-ai/resources/app/main.js" \
+   "$SURUM" "$GUNCELLEME_GENEL_ANAHTAR" \
+@@ -7838,7 +7636,6 @@
+         -e "GUNCELLEME_GENEL_ANAHTAR=$GUNCELLEME_GENEL_ANAHTAR" \
+         -e "AYNA_MANIFEST_ID=${AYNA_MANIFEST_ID:-}" \
+         -e "AYNA_MANIFEST_IMZA_ID=${AYNA_MANIFEST_IMZA_ID:-}" \
+-        -e "ARENA_GITHUB_REPO=${ARENA_GITHUB_REPO:-}" \
+         -e "ARENA_ELECTRON_REPO=${ARENA_ELECTRON_REPO:-}" \
+         -v "$APP_KAYNAK:/app/src:ro" \
+         -v "$OUTPUT_DIR/work:/app/out" \
+--- a/testler/paketle-test.js
++++ b/testler/paketle-test.js
+@@ -238,27 +238,29 @@
+ }
+ 
+ 
+-// v3.100 — GitHub deposu: derleme zamanı env konteynere GEÇİYOR mu, yer tutucu
+-// yalnız geçerli değerde mi dolduruluyor? (Ölçüldü: geçmiyordu -> hep "kapali")
+-kk('ARENA_GITHUB_REPO konteynere geçirilir (docker run -e)',
+-  b.includes('-e "ARENA_GITHUB_REPO=${ARENA_GITHUB_REPO:-}"'));
+-kk('GitHub yer tutucusu yalnız geçerli değerde doldurulur',
+-  b.includes('if (githubRepo) {') &&
+-  b.includes('m = m.split("__ARENA_GITHUB_REPO__").join(githubRepo);'));
+-kk('GitHub repo deseni doğrulanır (JS tek tırnak kaçışı)',
+-  b.includes('/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/'));
++// v3.111 — GitHub UYGULAMA kanali KALDIRILDI (kullanici: "ARENA_GITHUB_REPO
++// diye bir sey yok, sadece electron resmi release var"). Kontroller artik
++// KALDIRMANIN GERÇEKLEŞTİĞİNİ ölçer: eski ağaçta (kanal varken) bunlar KIRILIR.
++kk('ARENA_GITHUB_REPO kabuk degiskeni kaldirildi',
++  !/ARENA_GITHUB_REPO="\$\{ARENA_GITHUB_REPO/.test(b));
++kk('docker run github env gecirmiyor (kanal yok)',
++  !b.includes('-e "ARENA_GITHUB_REPO'));
++kk('GitHub yer tutucusu betikte hic gecmiyor',
++  !b.includes('__ARENA_GITHUB_REPO__'));
++kk('Electron kanali yer tutucusu DURUYOR (tek uzak kanal)',
++  b.includes('m = m.split("__ARENA_ELECTRON_REPO__").join('));
+ 
+-// v3.100 — TEK TIRNAK TUZAĞI: yer tutucu bloğu `node -e '...'` içinde yaşar.
+-// Oraya kesme işareti yazılırsa kabuk dizesi erken kapanır, paketleme ortada
+-// çöker (ölçüldü: "ENOENT ... open 'konteynere'"). Blok tırnaksız olmalı.
+-const ghBlok = (() => {
+-  const i = b.indexOf('const githubRepoHam');
++// v3.100 — TEK TIRNAK TUZAĞI: yer tutucu bloklari `node -e '...'` icinde yasar.
++// Kesme isareti yazilirsa kabuk dizesi erken kapanir, paketleme cokar
++// (olculdu: "ENOENT ... open 'konteynere'"). Electron blogu tırnaksız kalmali.
++const ebBlok = (() => {
++  const i = b.indexOf('const electronRepoHam');
+   if (i < 0) return '';
+   const j = b.indexOf('// Sessiz karisiklik yasak', i);
+   return j > i ? b.slice(i, j) : '';
+ })();
+-kk('GitHub yer tutucu bloğu tek tırnak içermez (node -e bozulmaz)',
+-  ghBlok.length > 0 && ghBlok.indexOf("'") < 0);
++kk('Electron yer tutucu bloğu tek tırnak içermez (node -e bozulmaz)',
++  ebBlok.length > 0 && ebBlok.indexOf("'") < 0);
+ console.log('');
+ console.log(hata === 0 ? 'SONUÇ: PAKETLEME SAĞLAM (' + (toplam - hata) + '/' + toplam + ')'
+   : 'SONUÇ: ' + hata + ' HATA (' + (toplam - hata) + '/' + toplam + ')');
+--- a/testler/guncelleme-devir-zincir-test.js
++++ b/testler/guncelleme-devir-zincir-test.js
+@@ -131,11 +131,15 @@
+   !!latestFn && /ARENA_ELECTRON_REPO/.test(latestFn) && /releases\/latest/.test(latestFn));
+ kk('electron_bilgi_getir UYGULAMA deposunu kullanmaz',
+   !/guncelleme_github_denetle/.test(islev('electron_bilgi_getir') || ''));
+-kk('Electron denetimi GitHub dalının DIŞINDA çalışır',
++// Yorum metni serbest; FONKSIYONEL referans yasak.
++kk('v3.111: GitHub UYGULAMA kanali tamamen kaldirildi (denetle icinde iz yok)',
++  !!denetleFn && !/github_acik_mi\s*\(|guncelleme_github_denetle\s*\(|githubYeni =/.test(denetleFn));
++kk('v3.111: GitHub yer tutucusu/değeri main.js üretiminde yok',
++  !/const ARENA_GITHUB_REPO|__ARENA_GITHUB_REPO__/.test(main));
++kk('Electron denetimi yerel klasor okumasindan ÖNCE koşar (0->1->2)',
+   !!denetleFn
+   && denetleFn.indexOf('electron_kanali_acik_mi()') >= 0
+-  && denetleFn.indexOf('electron_kanali_acik_mi()') < denetleFn.indexOf('github_acik_mi()')
+-  && denetleFn.indexOf('electron_bilgi_getir(') < denetleFn.indexOf('guncelleme_github_denetle('));
++  && denetleFn.indexOf('electron_kanali_acik_mi()') < denetleFn.indexOf('guncelleme_kaynagi_oku('));
+ kk('Electron kurulumu AppImage dalına bağlı değil',
+   /electron_calisma_kurulumu\(/.test(denetleFn)
+   && !/electron_calisma_kurulumu\([^)]*\)[\s\S]{0,200}github\.paketVar/.test(denetleFn));
+--- a/testler/electron-devir-test.js
++++ b/testler/electron-devir-test.js
+@@ -76,7 +76,7 @@
+   (() => { const f = islev('guncelleme_denetle') || '';
+     return /surum_karsilastir\(eb\.surum, eb\.kurulu\) === 1/.test(f)
+       && f.indexOf('electron_calisma_kurulumu(') >= 0
+-      && f.indexOf('electron_calisma_kurulumu(') < f.indexOf('guncelleme_github_indir('); })());
++      && f.indexOf('electron_calisma_kurulumu(') < f.indexOf('guncelleme_kaynagi_oku('); })());
+ kk('AppImage kurulumu devir planını yeniden kurar (AppImage kazanır)',
+   (() => { const f = islev('guncelleme_uygula') || ''; return /devir_planla\(/.test(f); })());
+ 
+--- a/guncelleme/testler/test-guncelleme.js
++++ b/guncelleme/testler/test-guncelleme.js
+@@ -136,19 +136,20 @@
+       /Güncelleme kaynağı yok',\s*\n?\s*'Kurulabilir AppImage paketi yok — ' \+ k\.neden/.test(main));
+     kontrol('v3.109: klasör varken "yok" denmez (içerik sayılır)',
+       /klasör VAR ama imzalı guncelleme\.json yok/.test(main));
+-    // v3.101 — iki bildirim hatası: GitHub'da sürüm bulunduysa "kaynak yok"
+-    // hatası üretilmemeli (kaynak VAR, eksik olan kurulabilir paket).
+-    kontrol('GitHub bulunduysa "kaynak yok" hatası üretilmez',
+-      /if \(githubYeni\) \{\s*\n\s*GUNCELLEME_DURUM\.hata = null;/.test(main));
+-
+-    // v3.102 — sürüm sayıları ayrıldı + indirilen GitHub paketi çöpe gitmiyor.
+-    const gh = ayikla('guncelleme_github_denetle') || '';
++    // v3.111 — GitHub UYGULAMA kanali KALDIRILDI (kullanici: uzak arena deposu
++    // yok; sadece resmî Electron release'leri var). Eski v3.101/v3.102
++    // kontrolleri kanalin IÇ davranisini ölçüyordu; artik KALDIRMA dogrulanir:
++    // (eski agacta bu kontroller KIRILIR — diskriminasyon korunur.)
++    const gh = '';
+     const dn = ayikla('guncelleme_denetle') || '';
+-    kontrol('GitHub sürüm kararı UYGULAMA sürümüyle',
+-      /guncelleme_karari\(app\.getVersion\(\), \{ surum: tag \}\)/.test(gh));
+-    kontrol('GitHub kararı Electron sürümüyle verilmez', !/guncelleme_karari\(electronSurum/.test(gh));
+-    kontrol('release paket varlığı tek yerde hesaplanır',
+-      /paketVar: paketVar, release: nesne/.test(gh) && /endsWith\('\.appimage'\)/.test(gh));
++    kontrol('v3.111: guncelleme_github_denetle fonksiyonu YOK',
++      !/function guncelleme_github_denetle|async function guncelleme_github_denetle/.test(main));
++    kontrol('v3.111: guncelleme_github_indir fonksiyonu YOK',
++      !/async function guncelleme_github_indir/.test(main));
++    kontrol('v3.111: denetle akisinda github degiskeni/çağrısı kalmadi',
++      dn.length > 0 && !/let githubYeni|githubYeni =|github_acik_mi\s*\(|guncelleme_github_denetle\s*\(|guncelleme_github_indir\s*\(/.test(dn));
++    kontrol('v3.111: denetle yerel kaynagi sürüm-karari ile okuyor (yerine geçen davranış)',
++      /guncelleme_karari\(mevcut, k\.manifest\)/.test(dn));
+     // v3.106 — Electron artık AYRI kanal: uygulama deposunun paket durumuna
+     // bağlı değil (kendi deponuza 3.x etiketi koyunca tetiklenmiyordu).
+     const el = ayikla('electron_latest_surum') || '';
+@@ -156,8 +157,8 @@
+     kontrol('Electron kurulumu kanal adımında (paket varlığından bağımsız)',
+       /electron_kanali_acik_mi\(\)/.test(dn) && /electron_calisma_kurulumu\(/.test(dn));
+     kontrol('Electron bildirimi yeniden derleme istemez', /yeniden derleme gerekmez/.test(dn));
+-    kontrol('GitHub indirmesi başarılıysa akış DÖNER (paket çöpe gitmez)',
+-      /return \{ durum: 'yeni', surum: hazir\.manifest\.surum, kaynak: hazir\.klasor \};/.test(dn));
++    kontrol("v3.111: yerel 'yeni' kararindan sonra akış DÖNER (kaynak: klasor)",
++      /return \{ durum: 'yeni', surum: k\.manifest\.surum, kaynak: klasor \};/.test(dn));
+ 
+     // v3.103 — kurulum sonrası yeniden başlatma
+     const yb = ayikla('guncelleme_yeniden_baslat') || '';
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,34 @@
+ # Changelog — Arena AI Electron AppImage
+ 
++## [3.111.0] — 2026-12-01
++### Kaldırma: GitHub UYGULAMA kanalı (kullanıcı: "ARENA_GITHUB_REPO diye bir şey yok, sadece Electron resmî release var")
++- Uzak arena deposu YOKTU; kanal yalnız gürültü üretiyordu: her denetimde
++  `GitHub'de yeni sürüm var: 45.5.0 (yalnız sürüm bilgisi — AppImage varlığı yok)`
++  ve boşuna asset taraması.
++- Silinenler: `ARENA_GITHUB_REPO` (kabuk + yer tutucu + docker -e),
++  `github_acik_mi()`, `guncelleme_github_denetle()`, `guncelleme_github_indir()`
++  (~130 satır) ve denetle akışındaki `githubYeni` dalları.
++- Kalan kanal sırası: **0) Electron çalışma zamanı** (resmî electron/electron,
++  ARENA_ELECTRON_REPO — AYNEN DURUYOR) → **1) yerel imzalı depo** →
++  **2) Drive aynası**. `zsync_indir` yardımcısı kaldı (uzak .zsync yayınları
++  elle tüketilebilir).
++- Testler: `paketle-test` 30/30 (4 eski kontrol → 4 KALDIRMA kanıtı),
++  `guncelleme-devir-zincir` 56/56, `test-guncelleme` 37/37 — hepsi diskriminatif
++  (eski ağaçta kırılır).
++- Kapanış: yama 32 9 dosyaya tamamlandı (`electron-devir-gercek-test.sh` + `e2e-guncelleme.js` diff'leri dahil; replay 9/9 bayt-bayt aynı) ve E2E'de TÜM TESTLER GEÇTİ (ayrıntı: `yamalar/OKUBENI.md` satır 32).
++
++## [3.110.0] — 2026-12-01
++### Yenilik: elle "Güncellemeleri denetle" = beklemesiz atomik kurulum
++- `guncelleme_bildir_ve_sor(hemen)`: kullanıcı elle tetiklediyse kurulum bitince
++  devir 60 sn BEKLEMEZ (`guncelleme_yeniden_baslat` hemen planlanır).
++  Otomatik periyodik denetim eski davranışta: görünür pencerede 60 sn boşta,
++  gizli/küçültülmüş pencerede anında (v3.109).
++- `GUNCELLEME_DURUM.kuruluyor`: kurulum sürerken ikinci tıklama sessizce
++  yutulmaz; günlüğe "yoksayıldı" yazılır (`.part` üzerine yazma yarışı kapandı).
++- `guncelleme_uygula` try/finally ile kilit bırakır (istisnada kilitli kalmaz).
++- Yeni test: `testler/elle-denetim-beklemesiz-test.js` (14 kontrol; eski ağaçta
++  4/14 KIRIK, yeni ağaçta 14/14 TAMAM). Yama: `yamalar/31-elle-denetim-atomik.patch`.
++
+ ## [3.109.0] — 2026-11-30
+ ### Yenilik: otomatik güncelleme döngüsü tek komut + gizli pencerede anında devir
+ - `--yayinla` bayrağı: `SURUM=x.y.z ./arena-ai-appimage.sh --yayinla` = derle +
+--- a/app/main.js
++++ b/app/main.js
+@@ -727,23 +727,24 @@
+ const AYNA_INDIR_UC = 'https://drive.google.com/uc?export=download&id=%s&confirm=t';
+ 
+ // ---------------------------------------------------------------------------
+-// v3.97 — GUNCELLEME DENETLEME SIRA: 1) GitHub release, 2) yerel klasor, 3) Drive aynasi
+-// Derleme zamani: ARENA_GITHUB_REPO=owner/repo ./arena-ai-appimage.sh
+-const ARENA_GITHUB_REPO = process.env.ARENA_GITHUB_REPO || '__ARENA_GITHUB_REPO__';
+-const ARENA_GITHUB_ACIK =
+-  !!ARENA_GITHUB_REPO && ARENA_GITHUB_REPO.indexOf('__ARENA_') !== 0;
+-
+-function github_acik_mi() {
+-  if (process.env.ARENA_GITHUB_KAPALI === '1') return false;   // --sade / test icin
+-  return ARENA_GITHUB_ACIK;
+-}
++// v3.111 — UYGULAMA GUNCELLEME KANALI: 1) yerel klasor (imzali paket),
++// 2) Drive aynasi. GitHub UYGULAMA kanali TAMAMEN KALDIRILDI.
++//
++// NEDEN (kullanici, 2026-12-01): "ARENA_GITHUB_REPO diye bir sey yok, sadece
++// electron resmi release var." Arena'nin uzak deposu YOKTU; kanal yalnizca
++// gurultu uretiyordu: 'GitHub'de yeni surum var: 45.5.0 (AppImage varligi
++// yok)' — cunku ARENA_GITHUB_REPO electron/electron'a dusuyordu ve orada
++// AppImage paketi hic olmadı. Electron CALISMA ZAMANI kanali (asagidaki
++// ARENA_ELECTRON_REPO) aynen kalir; o resmi electron/electron release'lerini
++// okur ve gercekten urun verir.
+ 
+ // v3.106 — ELECTRON KANALI AYRI DEPO.
+ // Derleme zamani: ARENA_ELECTRON_REPO=owner/repo (varsayilan electron/electron)
+ // v3.105'e kadar Electron surumu UYGULAMA deposunun en son etiketinden okunuyordu:
+ // kendi deponuza v3.100.0 etiketi koydugunuzda "en son surum 3.100.0" oluyor,
+ // 45.4.1'den ESKI sayiliyor ve calisma zamani yukseltmesi HIC tetiklenmiyordu.
+-// Artik iki eksen bagimsiz: uygulama = ARENA_GITHUB_REPO, Electron = burasi.
++// v3.111: uygulama kanali YEREL (imzali paket) + Drive aynasi; uzak GitHub
++// kanali yok. Bu kanal tek uzak kaynaktir: resmî Electron release'leri.
+ const ARENA_ELECTRON_REPO = process.env.ARENA_ELECTRON_REPO || '__ARENA_ELECTRON_REPO__';
+ function electron_kanali_acik_mi() {
+   if (process.env.ARENA_ELECTRON_KAPALI === '1') return false;   // --sade / test icin
+@@ -1112,132 +1113,10 @@
+   return { durum: 'yok', kurulu: kurulu, neden: ag.neden || 'ağ ve önbellek yok' };
+ }
+ 
+-// GitHub API'den en son release'i getirir ve surumu karsilastirir.
+-// Kimlik gerektirmeyen (unauthenticated) istek icin oran siniri uygulidir,
+-// ama sadece surum denetimi (kucuk JSON) icin yeterlidir.
+-async function guncelleme_github_denetle(elle) {
+-  if (!github_acik_mi()) return { durum: 'kapali' };
+-
+-  const parca = ARENA_GITHUB_REPO.split('/');
+-  if (parca.length !== 2 || !parca[0] || !parca[1]) {
+-    return { durum: 'hata', neden: 'ARENA_GITHUB_REPO gecersiz (owner/repo bekliyor, alindi: ' + ARENA_GITHUB_REPO + ')' };
+-  }
+-
+-  const adres = 'https://api.github.com/repos/' + parca[0] + '/' + parca[1] + '/releases/latest';
+-  return new Promise((cozum) => {
+-    let veri = '';
+-    let istek;
+-    try {
+-      istek = https.get(adres, {
+-        headers: { 'User-Agent': 'ArenaAI-Updater' },
+-        timeout: 60000,
+-      }, (yanit) => {
+-        yanit.on('data', (c) => { veri += c; });
+-        yanit.on('end', () => {
+-          if (yanit.statusCode !== 200) {
+-            try { yanit.resume(); } catch { }
+-            return cozum({ durum: 'hata', neden: 'GitHub API HTTP ' + yanit.statusCode });
+-          }
+-          let nesne;
+-          try { nesne = JSON.parse(veri); } catch (e) {
+-            return cozum({ durum: 'hata', neden: 'GitHub API JSON: ' + ((e && e.message) || e) });
+-          }
+-          const tag = String(nesne.tag_name || '').replace(/^v/, '');
+-          if (!surum_coz(tag)) {
+-            return cozum({ durum: 'hata', neden: 'GitHub surum cozulamadi: ' + tag });
+-          }
+-          // v3.102 — SÜRÜM KARARI UYGULAMA SÜRÜMÜYLE YAPILIR.
+-          // v3.101'e kadar tag, KURULU ELECTRON sürümüyle karşılaştırılıyordu.
+-          // Sonuç: kendi deponuza v3.100.0 etiketi koyduğunuzda 3.100.0 < 45.4.1
+-          // olduğu için "eski" sayılıyor ve HİÇBİR bildirim çıkmıyordu; paket
+-          // indirme dalına (durum === 'yeni') hiç girilmiyordu. Artık karar
+-          // app.getVersion() ile verilir, Electron sürümü ayrı bir eksendir.
+-          const paketVar = Array.isArray(nesne.assets) && nesne.assets.some(
+-            (a) => a && a.name && String(a.name).toLowerCase().endsWith('.appimage'));
+-          const karar = guncelleme_karari(app.getVersion(), { surum: tag });
+-          cozum({ durum: karar.durum, surum: tag, paketVar: paketVar, release: nesne });
+-        });
+-      });
+-    } catch (e) { return cozum({ durum: 'hata', neden: 'GitHub istek: ' + ((e && e.message) || e) }); }
+-    istek.on('timeout', () => { try { istek.destroy(); } catch { } cozum({ durum: 'hata', neden: 'GitHub zaman asimi' }); });
+-    istek.on('error', (e) => cozum({ durum: 'hata', neden: 'GitHub ag: ' + ((e && e.message) || e) }));
+-  });
+-}
+-
+-// GitHub release'dan AppImage varligini indirir ve yukleme icin hazirlar.
+-// Dondurur: { durum: 'indirildi', manifest: { surum, dosya, sha256 }, klasor }
+-//           veya { durum: 'hata', neden: ... }
+-async function guncelleme_github_indir(release, elle) {
+-  if (!release || !release.assets) {
+-    return { durum: 'hata', neden: 'GitHub release\'de varlik listesi yok' };
+-  }
+-
+-  const assets = release.assets;
+-
+-  // AppImage varligini bul (buyuk harf/kucuk harf dusunmez)
+-  const appImageAsset = assets.find((a) => a.name && a.name.toLowerCase().endsWith('.appimage'));
+-  if (!appImageAsset) {
+-    return { durum: 'hata', neden: 'GitHub release\'de AppImage varligi bulunamadi' };
+-  }
+-
+-  const klasor = guncelleme_klasoru();
+-  try { fs.mkdirSync(klasor, { recursive: true, mode: 0o700 }); } catch { }
+-
+-  const dosyaAdi = appImageAsset.name;
+-  const paketYol = path.join(klasor, dosyaAdi);
+-
+-  // v3.99 — ÖNCE DELTA: yayında aynı adlı .zsync varsa yalnız değişen bloklar iner.
+-  let delta = { basarili: false, neden: 'yayında .zsync yok' };
+-  const zsyncVarlik = assets.find((a) => a.name === dosyaAdi + '.zsync');
+-  const tohum = guncelleme_hedef_dosya();
+-  if (zsyncVarlik && tohum) {
+-    delta = await zsync_indir(zsyncVarlik.browser_download_url, paketYol, tohum);
+-    if (delta.basarili) gl('güncelleme: zsync deltası indirildi (tohum: kurulu AppImage)');
+-    else gl('güncelleme: zsync atlandı — ' + delta.neden + ' (tam indirme)');
+-  } else if (zsyncVarlik && !tohum) {
+-    gl('güncelleme: .zsync var ama tohum yok (APPIMAGE tanımsız) — tam indirme');
+-  }
+-
+-  // Delta başarısızsa tam indirme (davranış eskisiyle aynı).
+-  if (!delta.basarili) {
+-    const indir = await ayna_indir_url(
+-      appImageAsset.browser_download_url,
+-      paketYol,
+-      elle ? (b) => {
+-        try { dialog_yerine_bildirim('Güncelleme indiriliyor', 'GitHub — ' + Math.round(b / 1024 / 1024) + ' MB'); } catch { }
+-      } : undefined,
+-      0,
+-      0
+-    );
+-    if (!indir.basarili) {
+-      return { durum: 'hata', neden: 'GitHub indirme: ' + indir.neden };
+-    }
+-  }
+-
+-  // SHA256 hesapla (manifest icin)
+-  const icerik = fs.readFileSync(paketYol);
+-  const sha = crypto.createHash('sha256').update(icerik).digest('hex');
+-
+-  // .minisig varsa indir (imza dogrulama paketle_hazirla'da yapilir)
+-  const sigAsset = assets.find((a) => a.name === dosyaAdi + '.minisig');
+-  let imzaYol = null;
+-  if (sigAsset) {
+-    const imzaHedef = paketYol + '.minisig';
+-    const indirSig = await ayna_indir_url(sigAsset.browser_download_url, imzaHedef);
+-    if (indirSig.basarili) imzaYol = imzaHedef;
+-  }
+-
+-  const manifest = {
+-    surum: String(release.tag_name || '').replace(/^v/, ''),
+-    dosya: dosyaAdi,
+-    sha256: sha,
+-    imza: imzaYol
+-  };
+-
+-  gl('güncelleme: GitHub\'dan indirildi ' + dosyaAdi + ' (' + icerik.length + ' bayt, sha256=' + sha.slice(0, 16) + '...)');
+-
+-  return { durum: 'indirildi', manifest: manifest, klasor: klasor };
+-}
++// v3.111 — NOT: 'guncelleme_github_denetle' ve 'guncelleme_github_indir'
++// KALDIRILDI (GitHub uygulama kanali yok; bkz. ARENA_GITHUB_REPO kaldirma
++// gerekcesi yukarida). zsync_indir araci kaldi: uzak ayna/yayin .zsync
++// uretmeye devam ediyor, elle delta guncelleme icin kullanilabilir.
+ 
+ // Tek bir dosyayi HTTPS ile indirir. Yeniden baslatilabilir (Range).
+ function ayna_indir(dosyaId, hedefYol, ilerleme, _yonSayisi) {
+@@ -1646,62 +1525,10 @@
+     }
+   }
+   // -------------------------------------------------------------------------
+-  // 1) GitHub release (kullanici istedigi sirada ilk adim — sadece BILDIRIM,
+-  //    yerel klasor ve Drive'i ENGELLEMEZ)
+-  // -------------------------------------------------------------------------
+-  let githubYeni = false;
+-  let githubSurum = null;
+-  if (github_acik_mi()) {
+-    let github;
+-    try { github = await guncelleme_github_denetle(elle); }
+-    catch (e) { github = { durum: 'hata', neden: 'github: ' + ((e && e.message) || e) }; }
+-    if (github.durum === 'hata') {
+-      GUNCELLEME_DURUM.hata = github.neden;
+-      gl('güncelleme: GITHUB HATASI — ' + github.neden);
+-      if (elle) { try { dialog_yerine_bildirim('Hata: ' + github.neden); } catch { } }
+-      // GitHub hatasi gercekten engellemez: siradaki kaynaga devam
+-    } else if (github.durum === 'yeni') {
+-      githubYeni = true;
+-      githubSurum = github.surum;
+-      gl('güncelleme: GitHub\'de yeni sürüm var: ' + github.surum +
+-         (github.paketVar ? ' (kurulabilir AppImage paketi var)' : ' (yalnız sürüm bilgisi — AppImage varlığı yok)'));
+-      // AppImage yükseltmesi yalnız depo gerçekten AppImage yayımlıyorsa denenir
+-      // (electron/electron yayımlamaz — eskiden her denetimde boşuna deniyordu).
+-      const appImageVar = !!github.paketVar;   // v3.102 — tek yerde hesaplanır
+-      if (!appImageVar) {
+-        gl('güncelleme: GitHub yayınında AppImage varlığı yok — kurulum yerel kaynaktan');
+-      } else {
+-        try {
+-          const hazir = await guncelleme_github_indir(github.release, elle);
+-          if (hazir.durum === 'indirildi') {
+-            GUNCELLEME_DURUM.bulunan = {
+-              surum: hazir.manifest.surum,
+-              manifest: hazir.manifest,
+-              kaynak: hazir.klasor
+-            };
+-            gl('güncelleme: GitHub paketi yukleme icin hazir — ' + hazir.manifest.dosya);
+-            // v3.102 — BURADA DÖN. v3.101'e kadar akış aşağı devam ediyordu:
+-            // yerel klasörde imzalı guncelleme.json olmadığı için "kaynak yok"
+-            // dalına düşüyor ve `GUNCELLEME_DURUM.bulunan = null` ile indirilen
+-            // paket ÇÖPE gidiyordu. Kullanıcı 109 MB indirip hiçbir şey görmüyordu.
+-            guncelleme_bildir_ve_sor(elle);
+-            guncelleme_menuyu_guncelle();
+-            return { durum: 'yeni', surum: hazir.manifest.surum, kaynak: hazir.klasor };
+-          } else {
+-            gl('güncelleme: GitHub indirme basarisiz — ' + hazir.neden);
+-          }
+-        } catch (e) {
+-          gl('güncelleme: GitHub indirme istisnasi — ' + ((e && e.message) || e));
+-        }
+-      }
+-
+-      guncelleme_menuyu_guncelle();
+-    } else {
+-      // ayni / eski -> GitHub'da yeni surum yok
+-      if (elle) { try { dialog_yerine_bildirim('Zaten güncel', 'Electron sürümü ' + (process.versions.electron || 'bilinmiyor') + ' — GitHub release\'de yeni sürüm yok.'); } catch { } }
+-      guncelleme_menuyu_guncelle();
+-    }
+-  }
++  // v3.111 — ESKI "1) GitHub release" BLOGU KALDIRILDI. Uzak arena deposu
++  // yok; kanal yalniz gurultu ('GitHub'de yeni surum var: 45.5.0') ve
++  // bosuna asset taramasi uretiyordu. Sira artik: 1) yerel klasor,
++  // 2) Drive aynasi. (Calisma zamani Electron kanali 0) adiminda, bagimsiz.)
+ 
+   // -------------------------------------------------------------------------
+   // 2) Yerel klasor (AppImage guncelleme paketi icin kaynak)
+@@ -1732,7 +1559,7 @@
+       GUNCELLEME_DURUM.hata = 'Kaynaktaki sürüm (' + karar.surum + ') kuruludan (' + mevcut + ') ESKİ — kurulmadı.';
+       gl('güncelleme: sürüm düşürme reddedildi (' + karar.surum + ' < ' + mevcut + ')');
+       if (elle) { try { dialog_yerine_bildirim('Hata: ' + GUNCELLEME_DURUM.hata); } catch { } }
+-    } else if (elle && !githubYeni && !(elektronCalisma && elektronCalisma.surum)) {
++    } else if (elle && !(elektronCalisma && elektronCalisma.surum)) {
+       try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { }
+     }
+     guncelleme_menuyu_guncelle();
+@@ -1761,23 +1588,14 @@
+     // İkincisi YANLIŞ: kaynak var (GitHub). Eksik olan yalnız KURULABİLİR AppImage paketi.
+     // Artık ikinci bildirim yok; kurulum yolu tek satır günlüğe yazılır.
+     GUNCELLEME_DURUM.bulunan = null;
+-    // v3.106 — Electron devri ARTIK githubYeni'ye BAĞLI DEĞİL: uygulama deposu
+-    // güncel olsa bile çalışma zamanı kurulmuş olabilir. Bu durumda "kaynak yok"
+-    // hatası göstermek yanlış olurdu.
++    // v3.106 — Electron devri UYGULAMA kanalindan bagimsiz. v3.111 — uygulama
++    // GitHub kanali kaldirildi; "githubYeni" durumu artik mevcut degil.
+     if (elektronCalisma && elektronCalisma.surum) {
+-      if (githubYeni) GUNCELLEME_DURUM.hata = null;
+       gl('güncelleme: AppImage paketi yok — Electron ' + elektronCalisma.surum +
+          ' çalışma zamanı kuruldu, boşta devirle etkinleşecek (yeniden derleme gerekmez)');
+       guncelleme_menuyu_guncelle();
+       return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + elektronCalisma.surum + ' çalışma zamanı kuruldu)' };
+     }
+-    if (githubYeni) {
+-      GUNCELLEME_DURUM.hata = null;
+-      gl('güncelleme: kurulabilir AppImage paketi yok (yerel klasörde imzalı güncelleme.json yok, Drive aynası kapalı) — GitHub\'da Electron ' + githubSurum + ' hazır' +
+-         (elektronCalisma && elektronCalisma.neden ? ', çalışma zamanı da kurulamadı: ' + elektronCalisma.neden : ', kurulum için yeniden derleme gerekir'));
+-      guncelleme_menuyu_guncelle();
+-      return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + githubSurum + ' hazır)' };
+-    }
+     gl('güncelleme: kaynak yok (yerel klasör yok ve Drive aynası kapalı)');
+     GUNCELLEME_DURUM.hata = 'güncelleme kaynağı yok';
+     if (elle) { try { dialog_yerine_bildirim('Güncelleme kaynağı yok',
+@@ -1807,7 +1625,7 @@
+ 
+   if (ayna.durum === 'guncel') {
+     GUNCELLEME_DURUM.bulunan = null;
+-    if (elle && !githubYeni) { try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { } }
++    if (elle) { try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { } }
+     guncelleme_menuyu_guncelle();
+     return { durum: 'ayni', surum: mevcut };
+   }
+--- a/testler/electron-devir-gercek-test.sh
++++ b/testler/electron-devir-gercek-test.sh
+@@ -113,14 +113,14 @@
+ ana_surecler() {
+   # Ölçüt: izole kullanıcı dizinindeki electron binary'siyle koşan (--type=
+   # OLMAYAN) ana süreç.
+-  # NOT (ölçüldü): bu filtrenin eskisi 'resources/app' ölçütüyle DeepAI'nin
++  # v3.111 — NOT (ölçüldü): bu filtrenin eskisi 'resources/app' ölçütüyle DeepAI'nin
+   # kendi deepai-code sürecini (…/resources/app.asar/…) de eşleşti; ana süreç
+   # yanlış tanımlanıyordu. Doğru ölçü: $HEDEF/electron binary'sinin kendisini
+   # koşturan ve --type= olmadan konumda olan süreç (cmdline'da kaynak dizin
+   # izi 'resources/app' / 'squashfs-root' / mount yolu olabilir).
+   for d in /proc/[0-9]*; do
+     a=$( (tr '\0' ' ' < "$d/cmdline") 2>/dev/null ) || continue
+-    case "$a" in *"resources/app"*) ;; *) continue ;; esac
++    case "$a" in *"$HEDEF/electron"*) ;; *) continue ;; esac
+     case "$a" in *"--type="*) continue ;; esac
+     st=$(awk '{print $3}' "$d/stat" 2>/dev/null) || continue
+     [ "$st" = "Z" ] && continue
+@@ -131,8 +131,13 @@
+ ANA_PID=${ANA%% *}
+ ANA_CMD=${ANA#* }
+ olc "uygulama açıldı (electron PID $ANA_PID)" "$([ -n "$ANA_PID" ] && echo 1 || echo 0)"
++# ana_surecler artik $HEDEF/electron binary'sine gore secildigi icin ana
++# surucunun bulunmasi = KULLANICI DIZINI Electron'unun kullanildigi demektir.
++# (cmdline'daki ikincil argüman resources/app/squashfs-root olabilir — binary
++# olan $HEDEF/electron; ölçüt binary + --type= yoklugudur.)
+ if [ -n "$ANA_CMD" ]; then
+   case "$ANA_CMD" in
++    *"$HEDEF/electron --ozone-platform"*) olc "ana süreç KULLANICI DİZİNİ Electron'unu kullanıyor (45.5.0)" 1 ;;
+     *"$HEDEF/electron"*) olc "ana süreç KULLANICI DİZİNİ Electron'unu kullanıyor (45.5.0)" 1 ;;
+     *) olc "ana süreç KULLANICI DİZİNİ Electron'unu kullanıyor (45.5.0)" 0
+        echo "      (cmdline: $ANA_CMD)" >&2 ;;
+--- a/guncelleme/testler/e2e-guncelleme.js
++++ b/guncelleme/testler/e2e-guncelleme.js
+@@ -468,7 +468,14 @@
+   kontrol('paketlenmiş ikilinin anahtarı depodaki ile AYNI',
+     !!pakGomme && !!pubB64 && pakGomme[1] === pubB64);
+   // Bugünkü asıl olay: derleme, yamalı kaynağı taşımıyordu.
+-  kontrol('paketlenmiş ikilide v3.102 (GitHub sürüm kararı) var', /v3\.102/.test(pak));
++  // v3.111 — v3.102 (GitHub sürüm kararı) kontrolü KALDIRILDI: GitHub UYGULAMA
++  // kanalı silindi (yama 32); artık kaldırma kanıtı aranıyor (diskriminatif:
++  // eski ağaçta fonksiyonlar VAR → bu kontroller KIRILIR).
++  kontrol('paketlenmiş ikilide v3.111 (GitHub kanalı kaldırma) var', /v3\.111/.test(pak));
++  kontrol('paketlenmiş ikilide GitHub UYGULAMA kanalı YOK (fonksiyonlar silindi)',
++    !/function guncelleme_github_denetle\(|function github_acik_mi\(/.test(pak));
++  kontrol('paketlenmiş ikilide Electron çalışma zamanı kanalı DURUYOR (ARENA_ELECTRON_REPO)',
++    pak.includes('ARENA_ELECTRON_REPO'));
+   kontrol('paketlenmiş ikilide v3.103 (yeniden başlatma) var', /v3\.103/.test(pak));
+   kontrol('paketlenmiş ikilide guncelleme_yeniden_baslat tanımlı',
+     /function guncelleme_yeniden_baslat\(/.test(pak));

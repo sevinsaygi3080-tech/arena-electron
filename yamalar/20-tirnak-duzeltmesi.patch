@@ -1,0 +1,41 @@
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -6802,11 +6802,12 @@
+ m = m.split("__ARENA_AYNA_MANIFEST_IMZA_ID__").join(aynaManifestImza);
+ 
+ // v3.100 — GitHub deposu yer tutucusu.
+-// OLCULDU (v3.99): `docker run` ARENA_GITHUB_REPO'yu konteynere GECIRMIYORDU.
+-// Bu yuzden deger hep "" oluyor, yer tutucu sessizce bosaltiliyor ve derleme
+-// "github = kapali" diyordu — kullanici env'i verse bile GitHub adimi oluydu.
+-// Artik: (a) deger konteynere gecirilir, (b) desenle dogrulanir (JS tek tirnak
+-// icine gomuluyor), (c) bos/gecersizse yer tutucu KORUNUR (sahte "kapali" yok).
++// OLCULDU (v3.99): docker run bu degiskeni konteynere GECIRMIYORDU; deger hep
++// bos kaliyor, yer tutucu sessizce bosaltiliyor ve derleme "github = kapali"
++// diyordu. Artik: (a) deger konteynere gecirilir, (b) desenle dogrulanir
++// (JS tek tirnak icine gomuluyor), (c) bos/gecersizse yer tutucu KORUNUR.
++// DIKKAT: bu blok `node -e` icinde TEK TIRNAK arasinda yasar; buraya kesme
++// isareti yazmayin (v3.99’da yazildi, derleme kirlendi).
+ const githubRepoHam = String(process.env.ARENA_GITHUB_REPO || "").trim();
+ const githubRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(githubRepoHam) ? githubRepoHam : "";
+ if (githubRepoHam && !githubRepo) {
+--- a/testler/paketle-test.js
++++ b/testler/paketle-test.js
+@@ -247,6 +247,18 @@
+   b.includes('m = m.split("__ARENA_GITHUB_REPO__").join(githubRepo);'));
+ kk('GitHub repo deseni doğrulanır (JS tek tırnak kaçışı)',
+   b.includes('/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/'));
++
++// v3.100 — TEK TIRNAK TUZAĞI: yer tutucu bloğu `node -e '...'` içinde yaşar.
++// Oraya kesme işareti yazılırsa kabuk dizesi erken kapanır, paketleme ortada
++// çöker (ölçüldü: "ENOENT ... open 'konteynere'"). Blok tırnaksız olmalı.
++const ghBlok = (() => {
++  const i = b.indexOf('const githubRepoHam');
++  if (i < 0) return '';
++  const j = b.indexOf('// Sessiz karisiklik yasak', i);
++  return j > i ? b.slice(i, j) : '';
++})();
++kk('GitHub yer tutucu bloğu tek tırnak içermez (node -e bozulmaz)',
++  ghBlok.length > 0 && ghBlok.indexOf("'") < 0);
+ console.log('');
+ console.log(hata === 0 ? 'SONUÇ: PAKETLEME SAĞLAM (' + (toplam - hata) + '/' + toplam + ')'
+   : 'SONUÇ: ' + hata + ' HATA (' + (toplam - hata) + '/' + toplam + ')');

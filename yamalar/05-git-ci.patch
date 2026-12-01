@@ -1,0 +1,50 @@
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,13 @@
++# Üretilen dosyalar
++output/
++*.AppImage
++*.zip
++*.log
++
++# Gizli anahtar — ASLA depoya girmez (bkz. yamalar/01-anahtar-hijyeni.patch)
++anahtarlar/*.key
++anahtarlar/*.minisig
++
++# Geçici çalışma klasörleri
++.yama/
++node_modules/
+--- /dev/null
++++ b/.github/workflows/derle.yml
+@@ -0,0 +1,31 @@
++name: Testler
++
++on:
++  push:
++  pull_request:
++
++jobs:
++  test:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with:
++          node-version: '22'
++      # Testler Docker/Electron gerektirmez; hepsi.sh ölçüm yapmayan
++      # durumları (dosya yok, SONUÇ yok) BAŞARISIZ sayar.
++      - name: Test paketi
++        run: ./testler/hepsi.sh
++
++  derle:
++    # Yalnız etiketli sürümlerde: Docker imajı + AppImage.
++    if: startsWith(github.ref, 'refs/tags/v')
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - name: AppImage derle
++        run: ./arena-ai-appimage.sh
++      - uses: actions/upload-artifact@v4
++        with:
++          name: ArenaAI-AppImage
++          path: output/ArenaAI-x86_64.AppImage

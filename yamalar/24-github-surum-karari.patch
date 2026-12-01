@@ -1,0 +1,85 @@
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -1133,10 +1133,16 @@
+           if (!surum_coz(tag)) {
+             return cozum({ durum: 'hata', neden: 'GitHub surum cozulamadi: ' + tag });
+           }
+-          // Electron surumuyle karsilastir (process.versions.electron, uygulama surumu degil)
+-          const electronSurum = process.versions.electron || '0.0.0';
+-          const karar = guncelleme_karari(electronSurum, { surum: tag });
+-          cozum({ durum: karar.durum, surum: tag, release: nesne });
++          // v3.102 — SÜRÜM KARARI UYGULAMA SÜRÜMÜYLE YAPILIR.
++          // v3.101'e kadar tag, KURULU ELECTRON sürümüyle karşılaştırılıyordu.
++          // Sonuç: kendi deponuza v3.100.0 etiketi koyduğunuzda 3.100.0 < 45.4.1
++          // olduğu için "eski" sayılıyor ve HİÇBİR bildirim çıkmıyordu; paket
++          // indirme dalına (durum === 'yeni') hiç girilmiyordu. Artık karar
++          // app.getVersion() ile verilir, Electron sürümü ayrı bir eksendir.
++          const paketVar = Array.isArray(nesne.assets) && nesne.assets.some(
++            (a) => a && a.name && String(a.name).toLowerCase().endsWith('.appimage'));
++          const karar = guncelleme_karari(app.getVersion(), { surum: tag });
++          cozum({ durum: karar.durum, surum: tag, paketVar: paketVar, release: nesne });
+         });
+       });
+     } catch (e) { return cozum({ durum: 'hata', neden: 'GitHub istek: ' + ((e && e.message) || e) }); }
+@@ -1556,10 +1562,11 @@
+     } else if (github.durum === 'yeni') {
+       githubYeni = true;
+       githubSurum = github.surum;
+-      gl('güncelleme: GitHub\'de yeni Electron surumu var: ' + github.surum +
+-         ' (kurulu: ' + (process.versions.electron || 'bilinmiyor') + ')');
+-      // v3.101 — Bildirim bir çıkmaz sokak değil, EYLEM söylesin.
+-      if (elle) {
++      gl('güncelleme: GitHub\'de yeni sürüm var: ' + github.surum +
++         (github.paketVar ? ' (kurulabilir AppImage paketi var)' : ' (yalnız sürüm bilgisi — AppImage varlığı yok)'));
++      // v3.102 — Bu bildirim YALNIZ paket yokken çıkar. Paket varsa kurulum
++      // yolu açıktır; "yeniden derleyin" demek yanlış olurdu.
++      if (elle && !github.paketVar) {
+         try {
+           dialog_yerine_bildirim('Yeni Electron ' + github.surum + ' var',
+             'Kurulu: ' + (process.versions.electron || 'bilinmiyor') +
+@@ -1588,8 +1595,7 @@
+ 
+       // AppImage yükseltmesi yalnız depo gerçekten AppImage yayımlıyorsa denenir
+       // (electron/electron yayımlamaz — eskiden her denetimde boşuna deniyordu).
+-      const appImageVar = !!(github.release && Array.isArray(github.release.assets) &&
+-        github.release.assets.some((a) => a && a.name && String(a.name).toLowerCase().endsWith('.appimage')));
++      const appImageVar = !!github.paketVar;   // v3.102 — tek yerde hesaplanır
+       if (!appImageVar) {
+         gl('güncelleme: GitHub yayınında AppImage varlığı yok — kurulum yerel kaynaktan');
+       } else {
+@@ -1602,7 +1608,13 @@
+               kaynak: hazir.klasor
+             };
+             gl('güncelleme: GitHub paketi yukleme icin hazir — ' + hazir.manifest.dosya);
+-
++            // v3.102 — BURADA DÖN. v3.101'e kadar akış aşağı devam ediyordu:
++            // yerel klasörde imzalı guncelleme.json olmadığı için "kaynak yok"
++            // dalına düşüyor ve `GUNCELLEME_DURUM.bulunan = null` ile indirilen
++            // paket ÇÖPE gidiyordu. Kullanıcı 109 MB indirip hiçbir şey görmüyordu.
++            guncelleme_bildir_ve_sor();
++            guncelleme_menuyu_guncelle();
++            return { durum: 'yeni', surum: hazir.manifest.surum, kaynak: hazir.klasor };
+           } else {
+             gl('güncelleme: GitHub indirme basarisiz — ' + hazir.neden);
+           }
+--- a/guncelleme/testler/test-guncelleme.js
++++ b/guncelleme/testler/test-guncelleme.js
+@@ -137,6 +137,18 @@
+     // hatası üretilmemeli (kaynak VAR, eksik olan kurulabilir paket).
+     kontrol('GitHub bulunduysa "kaynak yok" hatası üretilmez',
+       /if \(githubYeni\) \{\s*\n\s*GUNCELLEME_DURUM\.hata = null;/.test(main));
++
++    // v3.102 — sürüm sayıları ayrıldı + indirilen GitHub paketi çöpe gitmiyor.
++    const gh = ayikla('guncelleme_github_denetle') || '';
++    const dn = ayikla('guncelleme_denetle') || '';
++    kontrol('GitHub sürüm kararı UYGULAMA sürümüyle',
++      /guncelleme_karari\(app\.getVersion\(\), \{ surum: tag \}\)/.test(gh));
++    kontrol('GitHub kararı Electron sürümüyle verilmez', !/guncelleme_karari\(electronSurum/.test(gh));
++    kontrol('release paket varlığı tek yerde hesaplanır',
++      /paketVar: paketVar, release: nesne/.test(gh) && /endsWith\('\.appimage'\)/.test(gh));
++    kontrol('Electron bildirimi yalnız paket yokken çıkar', /if \(elle && !github\.paketVar\)/.test(dn));
++    kontrol('GitHub indirmesi başarılıysa akış DÖNER (paket çöpe gitmez)',
++      /return \{ durum: 'yeni', surum: hazir\.manifest\.surum, kaynak: hazir\.klasor \};/.test(dn));
+   console.log('SONUÇ: ' + gecen + '/' + (gecen + kalan));
+   process.exit(kalan === 0 ? 0 : 1);
+ })();

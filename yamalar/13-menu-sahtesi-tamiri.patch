@@ -1,0 +1,8 @@
+--- a/testler/menu-test.js
++++ b/testler/menu-test.js
+@@ -59 +59,4 @@
+-const app = { on: () => {} };
++// v3.99 — menü kodu app.getVersion() çağırıyor; sahtede yoktu ve test
++// "app.getVersion is not a function" ile düşüyordu. Gerçek Electron'da bu
++// yöntem her zaman var, eksik olan test düzeneğiydi.
++const app = { on: () => {}, getVersion: () => '0.0.0-test' };

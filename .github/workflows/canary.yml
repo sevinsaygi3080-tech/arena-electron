@@ -1,0 +1,17 @@
+name: arena.ai kanaryası
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+jobs:
+  kanarya:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: arena.ai uyumluluğunu ölç
+        run: node testler/canary.js

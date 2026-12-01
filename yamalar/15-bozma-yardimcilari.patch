@@ -1,0 +1,72 @@
+--- /dev/null
++++ b/testler/bozma/apprun-sandbox.py
+@@ -0,0 +1,13 @@
++# -*- coding: utf-8 -*-
++# v3.99 — BOZMA: AppRun, sandbox AÇIKKEN de --no-sandbox ile başlatsın.
++# v3.93'te kapatılan açık buydu: çöken uygulama sandbox'sız yeniden başlıyordu.
++# Bozma, tuzak-test'in "3) AppRun sandbox kararı" bloğuna düşmeli.
++import io
++
++YOL = 'arena-ai-appimage.sh'
++ESKI = '    "$ELECTRON" $OZONE "$APPDIR/usr/lib/arena-ai/resources/app" "$@"'
++YENI = '    "$ELECTRON" --no-sandbox $OZONE "$APPDIR/usr/lib/arena-ai/resources/app" "$@"'
++
++s = io.open(YOL, encoding='utf-8').read()
++s = s.replace(ESKI, YENI, 1)
++io.open(YOL, 'w', encoding='utf-8').write(s)
+--- /dev/null
++++ b/testler/bozma/preload-surum.py
+@@ -0,0 +1,12 @@
++# -*- coding: utf-8 -*-
++# v3.99 — BOZMA: preload yine Electron sürümünü sayfaya sızdırsın.
++# v3.50'de kapatılan açık; bozma v350-test'e düşmeli.
++import io
++
++YOL = 'app/preload.js'
++ESKI = 'bilgi: () => ({ masaustu: true }),'
++YENI = 'bilgi: () => ({ masaustu: true, electron: process.versions.electron }),'
++
++s = io.open(YOL, encoding='utf-8').read()
++s = s.replace(ESKI, YENI, 1)
++io.open(YOL, 'w', encoding='utf-8').write(s)
+--- /dev/null
++++ b/testler/bozma/paketle-appurl.py
+@@ -0,0 +1,12 @@
++# -*- coding: utf-8 -*-
++# v3.99 — BOZMA: paketle.sh'ta APP_URL varsayılanı silinsin.
++# set -u altında "$APP_URL" patlamalı; paketle-test bunu yakalar.
++import io
++
++YOL = 'arena-ai-appimage.sh'
++ESKI = 'APP_URL="${APP_URL:-https://arena.ai}"'
++YENI = ': # bozma: varsayılan silindi'
++
++s = io.open(YOL, encoding='utf-8').read()
++s = s.replace(ESKI, YENI)
++io.open(YOL, 'w', encoding='utf-8').write(s)
+--- /dev/null
++++ b/testler/bozma/paketle-python.py
+@@ -0,0 +1,12 @@
++# -*- coding: utf-8 -*-
++# v3.99 — BOZMA: paketleme adımları python3 çağırsın (imajda python3 YOK).
++# paketle-test "python3 KULLANMIYOR" kontrolüyle yakalar.
++import io
++
++YOL = 'arena-ai-appimage.sh'
++ISARET = 'echo "== 3) AppRun"'
++EK = '\npython3 -c "pass"'
++
++s = io.open(YOL, encoding='utf-8').read()
++s = s.replace(ISARET, ISARET + EK, 1)
++io.open(YOL, 'w', encoding='utf-8').write(s)
+--- a/testler/pencere-test.js
++++ b/testler/pencere-test.js
+@@ -231,2 +231,8 @@
+ console.log('');
++
++// v3.99 — KANCA KUYRUĞU: app hazır olunca boşaltma çağrısı yerinde mi?
++// bozma-test bu çağrıyı siliyordu ve hiçbir test fark etmiyordu (5 kaçaktan biri).
++kk('app hazır olunca kanca kuyruğu boşaltılıyor',
++  /\n  kanca_kuyrugunu_bosalt\(\);\n/.test(k),
++  'kuyruk boşaltılmıyor: app hazır olmadan gelen olaylar kaybolur');
+ console.log(hata === 0 ? 'SONUÇ: PENCERELER SAĞLAM (' + (toplam - hata) + '/' + toplam + ')'

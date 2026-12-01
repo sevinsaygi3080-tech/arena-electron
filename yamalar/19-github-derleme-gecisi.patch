@@ -1,0 +1,62 @@
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -6801,9 +6801,20 @@
+ m = m.split("__ARENA_AYNA_MANIFEST_ID__").join(aynaManifest);
+ m = m.split("__ARENA_AYNA_MANIFEST_IMZA_ID__").join(aynaManifestImza);
+ 
+-// v3.97 — GitHub repo icin yer tutucu. Bos ise GitHub adimi kapali olur.
+-const githubRepo = process.env.ARENA_GITHUB_REPO || "";
+-m = m.split("__ARENA_GITHUB_REPO__").join(githubRepo);
++// v3.100 — GitHub deposu yer tutucusu.
++// OLCULDU (v3.99): `docker run` ARENA_GITHUB_REPO'yu konteynere GECIRMIYORDU.
++// Bu yuzden deger hep "" oluyor, yer tutucu sessizce bosaltiliyor ve derleme
++// "github = kapali" diyordu — kullanici env'i verse bile GitHub adimi oluydu.
++// Artik: (a) deger konteynere gecirilir, (b) desenle dogrulanir (JS tek tirnak
++// icine gomuluyor), (c) bos/gecersizse yer tutucu KORUNUR (sahte "kapali" yok).
++const githubRepoHam = String(process.env.ARENA_GITHUB_REPO || "").trim();
++const githubRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(githubRepoHam) ? githubRepoHam : "";
++if (githubRepoHam && !githubRepo) {
++  console.error("UYARI: ARENA_GITHUB_REPO gecersiz (owner/repo bekleniyor), yok sayildi: " + githubRepoHam);
++}
++if (githubRepo) {
++  m = m.split("__ARENA_GITHUB_REPO__").join(githubRepo);
++}
+ 
+ // Sessiz karisiklik yasak: yalniz BIRI verilmisse uyar ve ikisini de kapat.
+ if (!!aynaManifest !== !!aynaManifestImza) {
+@@ -6814,7 +6825,7 @@
+ console.log("   ayna = " + ((aynaManifest && aynaManifestImza)
+   ? ("ACIK (manifest " + aynaManifest + ")")
+   : "kapali (yerel klasor)"));
+-console.log("   github = " + (githubRepo ? ("ACIK (" + githubRepo + ")") : "kapali"));
++console.log("   github = " + (githubRepo ? ("ACIK (" + githubRepo + ")") : "kapali (ARENA_GITHUB_REPO derlemede verilmedi)"));
+ ' "$APPDIR/usr/lib/arena-ai/resources/app/package.json" \
+   "$APPDIR/usr/lib/arena-ai/resources/app/main.js" \
+   "$SURUM" "$GUNCELLEME_GENEL_ANAHTAR" \
+@@ -7074,6 +7085,7 @@
+         -e "GUNCELLEME_GENEL_ANAHTAR=$GUNCELLEME_GENEL_ANAHTAR" \
+         -e "AYNA_MANIFEST_ID=${AYNA_MANIFEST_ID:-}" \
+         -e "AYNA_MANIFEST_IMZA_ID=${AYNA_MANIFEST_IMZA_ID:-}" \
++        -e "ARENA_GITHUB_REPO=${ARENA_GITHUB_REPO:-}" \
+         -v "$APP_KAYNAK:/app/src:ro" \
+         -v "$OUTPUT_DIR/work:/app/out" \
+         "$IM_NAME" \
+--- a/testler/paketle-test.js
++++ b/testler/paketle-test.js
+@@ -237,6 +237,16 @@
+   fs.rmSync(gecici, { recursive: true, force: true });
+ }
+ 
++
++// v3.100 — GitHub deposu: derleme zamanı env konteynere GEÇİYOR mu, yer tutucu
++// yalnız geçerli değerde mi dolduruluyor? (Ölçüldü: geçmiyordu -> hep "kapali")
++kk('ARENA_GITHUB_REPO konteynere geçirilir (docker run -e)',
++  b.includes('-e "ARENA_GITHUB_REPO=${ARENA_GITHUB_REPO:-}"'));
++kk('GitHub yer tutucusu yalnız geçerli değerde doldurulur',
++  b.includes('if (githubRepo) {') &&
++  b.includes('m = m.split("__ARENA_GITHUB_REPO__").join(githubRepo);'));
++kk('GitHub repo deseni doğrulanır (JS tek tırnak kaçışı)',
++  b.includes('/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/'));
+ console.log('');
+ console.log(hata === 0 ? 'SONUÇ: PAKETLEME SAĞLAM (' + (toplam - hata) + '/' + toplam + ')'
+   : 'SONUÇ: ' + hata + ' HATA (' + (toplam - hata) + '/' + toplam + ')');

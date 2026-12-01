@@ -1,0 +1,160 @@
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -1011,18 +1011,32 @@
+   const dosyaAdi = appImageAsset.name;
+   const paketYol = path.join(klasor, dosyaAdi);
+ 
+-  // Indir (redirect takibi icin ayna_indir_url kullanilir — GitHub CDN yonlendirir)
+-  const indir = await ayna_indir_url(
+-    appImageAsset.browser_download_url,
+-    paketYol,
+-    elle ? (b) => {
+-      try { dialog_yerine_bildirim('Güncelleme indiriliyor', 'GitHub — ' + Math.round(b / 1024 / 1024) + ' MB'); } catch { }
+-    } : undefined,
+-    0,
+-    0
+-  );
+-  if (!indir.basarili) {
+-    return { durum: 'hata', neden: 'GitHub indirme: ' + indir.neden };
++  // v3.99 — ÖNCE DELTA: yayında aynı adlı .zsync varsa yalnız değişen bloklar iner.
++  let delta = { basarili: false, neden: 'yayında .zsync yok' };
++  const zsyncVarlik = assets.find((a) => a.name === dosyaAdi + '.zsync');
++  const tohum = guncelleme_hedef_dosya();
++  if (zsyncVarlik && tohum) {
++    delta = await zsync_indir(zsyncVarlik.browser_download_url, paketYol, tohum);
++    if (delta.basarili) gl('güncelleme: zsync deltası indirildi (tohum: kurulu AppImage)');
++    else gl('güncelleme: zsync atlandı — ' + delta.neden + ' (tam indirme)');
++  } else if (zsyncVarlik && !tohum) {
++    gl('güncelleme: .zsync var ama tohum yok (APPIMAGE tanımsız) — tam indirme');
++  }
++
++  // Delta başarısızsa tam indirme (davranış eskisiyle aynı).
++  if (!delta.basarili) {
++    const indir = await ayna_indir_url(
++      appImageAsset.browser_download_url,
++      paketYol,
++      elle ? (b) => {
++        try { dialog_yerine_bildirim('Güncelleme indiriliyor', 'GitHub — ' + Math.round(b / 1024 / 1024) + ' MB'); } catch { }
++      } : undefined,
++      0,
++      0
++    );
++    if (!indir.basarili) {
++      return { durum: 'hata', neden: 'GitHub indirme: ' + indir.neden };
++    }
+   }
+ 
+   // SHA256 hesapla (manifest icin)
+@@ -1045,7 +1059,7 @@
+     imza: imzaYol
+   };
+ 
+-  gl('güncelleme: GitHub\'dan indirildi ' + dosyaAdi + ' (' + indir.boy + ' bayt, sha256=' + sha.slice(0, 16) + '...)');
++  gl('güncelleme: GitHub\'dan indirildi ' + dosyaAdi + ' (' + icerik.length + ' bayt, sha256=' + sha.slice(0, 16) + '...)');
+ 
+   return { durum: 'indirildi', manifest: manifest, klasor: klasor };
+ }
+@@ -1230,6 +1244,50 @@
+   return yol;
+ }
+ 
++// ---------------------------------------------------------------------------
++// v3.99 — ZSYNC DELTASI: tam paket yerine yalnız DEĞİŞEN bloklar iner.
++//
++// Neden: AppImage 114 MB; Electron/Chromium artışında dosyanın %90'ı aynı.
++// `zsync` eski dosyayı tohum alıp yalnız farklı blokları indirir.
++//
++// GÜVEN ZİNCİRİ DEĞİŞMEZ: delta sonucu da aynı sha256 + minisign
++// doğrulamasından geçer (guncelleme_paketi_hazirla). zsync bozuk/eksik dosya
++// üretirse doğrulama reddeder ve tam indirmeye düşülür.
++// ---------------------------------------------------------------------------
++function zsync_indir(zsyncUrl, hedef, tohum) {
++  return new Promise((cozum) => {
++    const adres = String(zsyncUrl || '');
++    if (!/^https?:\/\//i.test(adres)) {
++      return cozum({ basarili: false, neden: 'zsync adresi http(s) değil' });
++    }
++    let cp;
++    try { cp = require('node:child_process'); }
++    catch (e) { return cozum({ basarili: false, neden: 'child_process yok' }); }
++    const ikili = process.env.ZSYNC_BIN || 'zsync';
++    const argumanlar = ['-q', '-o', hedef];
++    if (tohum) argumanlar.push('-i', tohum);
++    argumanlar.push(adres);
++    let cocuk;
++    try { cocuk = cp.spawn(ikili, argumanlar, { stdio: ['ignore', 'ignore', 'pipe'] }); }
++    catch (e) { return cozum({ basarili: false, neden: 'zsync başlatılamadı: ' + ((e && e.message) || e) }); }
++    let hataMetni = '';
++    let bitti = false;
++    const bitir = (sonuc) => { if (!bitti) { bitti = true; cozum(sonuc); } };
++    try { cocuk.stderr.on('data', (c) => { if (hataMetni.length < 4000) hataMetni += c; }); } catch { }
++    cocuk.on('error', (e) => bitir({ basarili: false, neden: 'zsync çalıştırılamadı: ' + ((e && e.message) || e) }));
++    cocuk.on('close', (kod) => {
++      if (kod !== 0) {
++        return bitir({ basarili: false, neden: 'zsync çıkış ' + kod + (hataMetni ? (' — ' + hataMetni.trim().slice(0, 160)) : '') });
++      }
++      try {
++        const boy = fs.statSync(hedef).size;
++        if (!boy) return bitir({ basarili: false, neden: 'zsync boş dosya üretti' });
++        return bitir({ basarili: true, boy });
++      } catch (e) { return bitir({ basarili: false, neden: 'zsync çıktısı okunamadı' }); }
++    });
++  });
++}
++
+ // --- durum ---------------------------------------------------------------
+ let GUNCELLEME_DURUM = {
+   denetlendi: false,
+--- a/guncelleme/testler/test-guncelleme.js
++++ b/guncelleme/testler/test-guncelleme.js
+@@ -39,5 +39,48 @@
+ hamImza[0] = 0x45; hamImza[1] = 0x64;
+ const edImza = [satirlar[0], hamImza.toString('base64'), satirlar[2], satirlar[3], ''].join('\n');
+ kontrol('Ed (önceden özetlenmemiş) reddedilir', cekirdek.minisign_dogrula(icerik, edImza, a.genelB64).gecerli === false);
+-console.log('SONUÇ: ' + gecen + '/' + (gecen + kalan));
+-process.exit(kalan === 0 ? 0 : 1);
++// ---------------------------------------------------------------------------
++// v3.99 — zsync deltası: harici ikili, ağ yok, güven zinciri değişmiyor.
++// Sahte `zsync` ile gerçek spawn ölçülür.
++// ---------------------------------------------------------------------------
++(async () => {
++  const fs = require('node:fs');
++  const os = require('node:os');
++  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'app', 'main.js'), 'utf8');
++  function ayikla(ad) {
++    const b = main.indexOf('function ' + ad + '(');
++    if (b < 0) return null;
++    let d = 0;
++    for (let j = main.indexOf('{', b); j < main.length; j++) {
++      if (main[j] === '{') d++;
++      else if (main[j] === '}') { d--; if (d === 0) return main.slice(b, j + 1); }
++    }
++    return null;
++  }
++  const kaynak = ayikla('zsync_indir');
++  kontrol('zsync_indir tanımlı', !!kaynak);
++  if (kaynak) {
++    const zsync = new Function('fs', 'process', 'require', kaynak + '\nreturn zsync_indir;')(fs, process, require);
++    const gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-zsync-'));
++    const hedef = path.join(gecici, 'paket.part');
++    kontrol('http(s) olmayan adres reddedilir',
++      (await zsync('ftp://ornek/x.zsync', hedef, null)).basarili === false);
++    const sahte = path.join(gecici, 'zsync-ok');
++    fs.writeFileSync(sahte, '#!/bin/sh\nh=""; p=""; for a in "$@"; do [ "$p" = "-o" ] && h="$a"; p="$a"; done\nprintf delta > "$h"\nexit 0\n', { mode: 0o755 });
++    process.env.ZSYNC_BIN = sahte;
++    const ok = await zsync('https://ornek/x.zsync', hedef, '/tmp/tohum');
++    kontrol('delta başarılı olunca dosya üretilir', ok.basarili === true && fs.existsSync(hedef));
++    const bozuk = path.join(gecici, 'zsync-hata');
++    fs.writeFileSync(bozuk, '#!/bin/sh\nexit 3\n', { mode: 0o755 });
++    process.env.ZSYNC_BIN = bozuk;
++    const kotu = await zsync('https://ornek/x.zsync', path.join(gecici, 'yok.part'), null);
++    kontrol('başarısız zsync tam indirmeye düşürür', kotu.basarili === false);
++    process.env.ZSYNC_BIN = '/nonexistent/zsync';
++    const yok = await zsync('https://ornek/x.zsync', path.join(gecici, 'yok2.part'), null);
++    kontrol('zsync yoksa sessizce çökmez', yok.basarili === false && /zsync/i.test(String(yok.neden)));
++    delete process.env.ZSYNC_BIN;
++    try { fs.rmSync(gecici, { recursive: true, force: true }); } catch { }
++  }
++  console.log('SONUÇ: ' + gecen + '/' + (gecen + kalan));
++  process.exit(kalan === 0 ? 0 : 1);
++})();

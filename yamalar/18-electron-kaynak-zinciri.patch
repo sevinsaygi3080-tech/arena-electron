@@ -1,0 +1,298 @@
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -943,6 +943,152 @@
+   return ARENA_GITHUB_ACIK;
+ }
+ 
++// ---------------------------------------------------------------------------
++// v3.99 — ELECTRON KAYNAK ZİNCİRİ: ağ → önbellek → yerel klasör
++//
++// NEDEN: Electron her sürüm için `SHASUMS256.txt` yayımlar (v45.5.0: 6.7 KB).
++// Ağ kesildiğinde de elimizdeki zip'i doğrulayabilmek için özet yerel önbelleğe
++// yazılır. Sıra: ağ varsa yeni sürüm + beklenen sha256 öğrenilir ve önbelleğe
++// yazılır; ağ yoksa son bilinen sürüm/sha ile klasördeki zip ölçülür.
++//
++// SINIR (ölçüldü): Electron v45.5.0 için `SHASUMS256.txt.asc` YAYIMLANMIYOR
++// (HTTP 404). Liste imzalı değil; aynı sunucudan gelen özet tek başına kimlik
++// kanıtı değildir. Bu yüzden özet ilk başarılı getirmede sabitlenir ve ağ
++// yokken YALNIZ önbellekten okunur.
++// ---------------------------------------------------------------------------
++function electron_sha_listesi_ayristir(metin) {
++  // Biçim: "<sha256> *electron-v1.2.3-linux-x64.zip" (bazı satırlarda ' *' yok)
++  const sonuc = {};
++  const satirlar = String(metin || '').split('\n');
++  for (const ham of satirlar) {
++    const s = ham.trim();
++    if (!s || s[0] === '#') continue;
++    const m = /^([0-9a-f]{64})\s+\*?(.+)$/i.exec(s);
++    if (!m) continue;
++    const ad = m[2].trim();
++    if (!ad || ad.indexOf('/') >= 0 || ad.indexOf('..') >= 0) continue;
++    sonuc[ad] = m[1].toLowerCase();
++  }
++  return sonuc;
++}
++
++function electron_onbellek_yolu() {
++  return path.join(path.dirname(guncelleme_klasoru()), 'onbellek', 'electron.json');
++}
++
++function electron_onbellek_oku() {
++  try {
++    const v = JSON.parse(fs.readFileSync(electron_onbellek_yolu(), 'utf8'));
++    if (!v || typeof v !== 'object') return null;
++    if (!surum_coz(String(v.surum || ''))) return null;
++    if (!/^[0-9a-f]{64}$/.test(String(v.sha256 || ''))) return null;
++    return v;
++  } catch { return null; }
++}
++
++function electron_onbellek_yaz(veri) {
++  try {
++    const yol = electron_onbellek_yolu();
++    fs.mkdirSync(path.dirname(yol), { recursive: true, mode: 0o700 });
++    const gecici = yol + '.part';
++    fs.writeFileSync(gecici, JSON.stringify(veri, null, 2) + '\n', { mode: 0o600 });
++    fs.renameSync(gecici, yol);
++    return true;
++  } catch { return false; }
++}
++
++// Klasördeki electron-v<surum>-linux-x64.zip dosyasını bilinen sha256 ile ölçer.
++function electron_yerel_zip_dogrula(klasor, surum, beklenenSha) {
++  const ad = 'electron-v' + surum + '-linux-x64.zip';
++  const yol = path.join(klasor, ad);
++  if (!fs.existsSync(yol)) return { durum: 'yok', dosya: ad };
++  if (!/^[0-9a-f]{64}$/.test(String(beklenenSha || ''))) {
++    return { durum: 'dogrulanamadi', dosya: ad, neden: 'beklenen sha256 yok' };
++  }
++  try {
++    const sha = crypto.createHash('sha256').update(fs.readFileSync(yol)).digest('hex');
++    if (sha !== beklenenSha) return { durum: 'bozuk', dosya: ad, sha256: sha };
++    return { durum: 'dogru', dosya: ad, sha256: sha };
++  } catch (e) {
++    return { durum: 'okunamadi', dosya: ad, neden: (e && e.message) || String(e) };
++  }
++}
++
++// Küçük bir metin dosyasını HTTPS ile indirir (yönlendirme takibi + sınır).
++function https_metin(adres, yon) {
++  const derinlik = yon || 0;
++  return new Promise((cozum) => {
++    let istek;
++    try {
++      istek = https.get(adres, { headers: { 'User-Agent': 'ArenaAI-Updater' }, timeout: 30000 }, (yanit) => {
++        if ([301, 302, 303, 307, 308].includes(yanit.statusCode)) {
++          try { yanit.resume(); } catch { }
++          const hedef = yanit.headers.location;
++          if (!hedef) return cozum({ basarili: false, neden: 'yönlendirme başlığı yok' });
++          if (derinlik >= 5) return cozum({ basarili: false, neden: 'çok fazla yönlendirme' });
++          if (!/^https:\/\//i.test(hedef)) return cozum({ basarili: false, neden: 'güvenli olmayan yönlendirme' });
++          return https_metin(hedef, derinlik + 1).then(cozum);
++        }
++        if (yanit.statusCode !== 200) {
++          try { yanit.resume(); } catch { }
++          return cozum({ basarili: false, neden: 'HTTP ' + yanit.statusCode });
++        }
++        let veri = '';
++        yanit.on('data', (c) => { if (veri.length < 524288) veri += c; });
++        yanit.on('end', () => cozum({ basarili: true, metin: veri }));
++      });
++    } catch (e) { return cozum({ basarili: false, neden: 'istek: ' + ((e && e.message) || e) }); }
++    istek.on('timeout', () => { try { istek.destroy(); } catch { } cozum({ basarili: false, neden: 'zaman aşımı' }); });
++    istek.on('error', (e) => cozum({ basarili: false, neden: 'ağ: ' + ((e && e.message) || e) }));
++  });
++}
++
++function electron_sha_adresi(surum) {
++  return 'https://github.com/electron/electron/releases/download/v' + surum + '/SHASUMS256.txt';
++}
++
++// Sıra: ağ (sürüm + özet) → önbellek → klasördeki zip doğrulaması.
++async function electron_bilgi_getir(elle) {
++  const kurulu = process.versions.electron || '0.0.0';
++  const onbellek = electron_onbellek_oku();
++
++  let ag = { durum: 'kapali', neden: 'GitHub kaynağı derlemede tanımlı değil' };
++  if (github_acik_mi()) {
++    let gh;
++    try { gh = await guncelleme_github_denetle(elle); }
++    catch (e) { gh = { durum: 'hata', neden: (e && e.message) || e }; }
++    if (gh.durum === 'hata') {
++      ag = { durum: 'hata', neden: gh.neden };
++    } else {
++      const surum = gh.surum;
++      const liste = await https_metin(electron_sha_adresi(surum));
++      if (!liste.basarili) {
++        ag = { durum: 'hata', neden: 'SHASUMS256.txt: ' + liste.neden };
++      } else {
++        const harita = electron_sha_listesi_ayristir(liste.metin);
++        const dosya = 'electron-v' + surum + '-linux-x64.zip';
++        const sha = harita[dosya];
++        if (!sha) {
++          ag = { durum: 'hata', neden: 'SHASUMS256.txt içinde ' + dosya + ' yok' };
++        } else {
++          electron_onbellek_yaz({ surum: surum, sha256: sha, dosya: dosya, tarih: new Date().toISOString(), kaynak: 'github' });
++          ag = { durum: 'tamam', surum: surum, sha256: sha, dosya: dosya, kaynak: 'github' };
++        }
++      }
++    }
++  }
++
++  if (ag.durum === 'tamam') {
++    const yerel = electron_yerel_zip_dogrula(guncelleme_klasoru(), ag.surum, ag.sha256);
++    return { durum: 'tamam', surum: ag.surum, sha256: ag.sha256, dosya: ag.dosya, kaynak: 'github', kurulu: kurulu, yerel: yerel, neden: null };
++  }
++  if (onbellek) {
++    const yerel = electron_yerel_zip_dogrula(guncelleme_klasoru(), onbellek.surum, onbellek.sha256);
++    return { durum: 'tamam', surum: onbellek.surum, sha256: onbellek.sha256, dosya: onbellek.dosya, kaynak: 'onbellek', kurulu: kurulu, yerel: yerel, neden: ag.neden };
++  }
++  return { durum: 'yok', kurulu: kurulu, neden: ag.neden || 'ağ ve önbellek yok' };
++}
++
+ // GitHub API'den en son release'i getirir ve surumu karsilastirir.
+ // Kimlik gerektirmeyen (unauthenticated) istek icin oran siniri uygulidir,
+ // ama sadece surum denetimi (kucuk JSON) icin yeterlidir.
+@@ -1404,21 +1550,47 @@
+          ' (kurulu: ' + (process.versions.electron || 'bilinmiyor') + ')');
+       if (elle) { try { dialog_yerine_bildirim('Yeni sürüm ' + github.surum + ' mevcut', 'Electron release: ' + github.surum); } catch { } }
+ 
+-      // GitHub'dan AppImage'i indirip yukleme icin hazirla (gercek yükseltme icin)
++      // v3.99 — sha256 zinciri: GitHub yalnız SÜRÜM + ÖZET verir. Kurulum yerel
++      // klasördeki doğrulanmış zip ile yapılır; çalışan AppImage'ın içindeki
++      // Electron salt-okunur squashfs'te olduğu için yerinde değiştirilemez.
+       try {
+-        const hazir = await guncelleme_github_indir(github.release, elle);
+-        if (hazir.durum === 'indirildi') {
+-          GUNCELLEME_DURUM.bulunan = {
+-            surum: hazir.manifest.surum,
+-            manifest: hazir.manifest,
+-            kaynak: hazir.klasor
+-          };
+-          gl('güncelleme: GitHub paketi yukleme icin hazir — ' + hazir.manifest.dosya);
++        const eb = await electron_bilgi_getir(elle);
++        if (eb.durum !== 'tamam') {
++          gl('güncelleme: Electron kaynağı yok — ' + (eb.neden || 'bilinmiyor'));
+         } else {
+-          gl('güncelleme: GitHub indirme basarisiz — ' + hazir.neden);
++          const y = eb.yerel || { durum: 'yok' };
++          const onEk = 'güncelleme: Electron ' + eb.surum + ' (' + eb.kaynak + ')';
++          if (y.durum === 'dogru') gl(onEk + ' zip DOĞRULANDI — sha256=' + String(eb.sha256).slice(0, 12) + '…');
++          else if (y.durum === 'bozuk') gl(onEk + ' zip BOZUK — sha256 uyuşmuyor, yeniden indirilmeli');
++          else if (y.durum === 'yok') gl(onEk + ' için klasörde zip yok (' + (y.dosya || '') + ')');
++          else gl(onEk + ' zip doğrulanamadı — ' + (y.neden || y.durum));
+         }
+       } catch (e) {
+-        gl('güncelleme: GitHub indirme istisnasi — ' + ((e && e.message) || e));
++        gl('güncelleme: Electron kaynağı istisnası — ' + ((e && e.message) || e));
++      }
++
++      // AppImage yükseltmesi yalnız depo gerçekten AppImage yayımlıyorsa denenir
++      // (electron/electron yayımlamaz — eskiden her denetimde boşuna deniyordu).
++      const appImageVar = !!(github.release && Array.isArray(github.release.assets) &&
++        github.release.assets.some((a) => a && a.name && String(a.name).toLowerCase().endsWith('.appimage')));
++      if (!appImageVar) {
++        gl('güncelleme: GitHub yayınında AppImage varlığı yok — kurulum yerel kaynaktan');
++      } else {
++        try {
++          const hazir = await guncelleme_github_indir(github.release, elle);
++          if (hazir.durum === 'indirildi') {
++            GUNCELLEME_DURUM.bulunan = {
++              surum: hazir.manifest.surum,
++              manifest: hazir.manifest,
++              kaynak: hazir.klasor
++            };
++            gl('güncelleme: GitHub paketi yukleme icin hazir — ' + hazir.manifest.dosya);
++          } else {
++            gl('güncelleme: GitHub indirme basarisiz — ' + hazir.neden);
++          }
++        } catch (e) {
++          gl('güncelleme: GitHub indirme istisnasi — ' + ((e && e.message) || e));
++        }
+       }
+ 
+       guncelleme_menuyu_guncelle();
+@@ -1484,7 +1656,7 @@
+     gl('güncelleme: kaynak yok (yerel klasör yok ve Drive aynası kapalı)');
+     GUNCELLEME_DURUM.bulunan = null;
+     GUNCELLEME_DURUM.hata = 'güncelleme kaynağı yok';
+-    if (elle) { try { dialog_yerine_bildirim('Hata: Güncelleme kaynağı yok'); } catch { } }
++    if (elle) { try { dialog_yerine_bildirim('Güncelleme kaynağı yok', 'Yerel klasörde imzalı paket (guncelleme.json + .minisig) yok; ağ kaynağı da tanımlı değil. Klasör: ' + guncelleme_klasoru()); } catch { } }
+     guncelleme_menuyu_guncelle();
+     return { durum: 'yok', neden: 'güncelleme kaynağı yok' };
+   }
+@@ -2031,8 +2203,11 @@
+             const k = guncelleme_klasoru();
+             try {
+               fs.mkdirSync(k, { recursive: true, mode: 0o700 });
+-              const hata2 = shell.openPath(k);
+-              if (hata2) gl('güncelleme klasörü açılamadı: ' + hata2);
++              // v3.99 — ÖLÇÜLDÜ: openPath Promise döndürür. Eskiden dönüş değeri
++              // hata sanılıp günlüğe "[object Promise]" yazılıyordu; gerçek hata hiç görünmüyordu.
++              Promise.resolve(shell.openPath(k)).then((hata2) => {
++                if (hata2) gl('güncelleme klasörü açılamadı: ' + hata2);
++              }).catch((e) => gl('güncelleme klasörü açılamadı: ' + ((e && e.message) || e)));
+             } catch (e) { gl('güncelleme klasörü: ' + ((e && e.message) || e)); }
+           } },
+         { label: 'İndirme Klasörünü Değiştir…', click: () => {
+--- a/guncelleme/testler/test-guncelleme.js
++++ b/guncelleme/testler/test-guncelleme.js
+@@ -81,6 +81,58 @@
+     delete process.env.ZSYNC_BIN;
+     try { fs.rmSync(gecici, { recursive: true, force: true }); } catch { }
+   }
++    // --- v3.99: Electron kaynak zinciri ---
++    const srcParse = ayikla('electron_sha_listesi_ayristir');
++    kontrol('electron_sha_listesi_ayristir tanımlı', !!srcParse);
++    if (srcParse) {
++      const ayristir = new Function('return ' + srcParse)();
++      const harita = ayristir([
++        '# yorum',
++        'a'.repeat(64) + ' *electron-v1.2.3-linux-x64.zip',
++        'b'.repeat(64) + '  electron-v1.2.3-linux-x64.minisig',
++        'c'.repeat(64) + ' ../kacis.zip',
++        'kisa satir',
++      ].join('\n'));
++      kontrol('sha256 listesi ayrıştırılır',
++        harita['electron-v1.2.3-linux-x64.zip'] === 'a'.repeat(64) && Object.keys(harita).length === 2);
++    }
++
++    const srcOnb = ['electron_onbellek_yolu', 'electron_onbellek_oku', 'electron_onbellek_yaz']
++      .map((ad) => ayikla(ad)).filter(Boolean).join('\n');
++    kontrol('önbellek yardımcıları tanımlı', (srcOnb.match(/function /g) || []).length === 3);
++    if (srcOnb) {
++      const kk2 = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-onb-'));
++      const api = new Function('fs', 'path', 'surum_coz', 'guncelleme_klasoru',
++        srcOnb + '\nreturn { electron_onbellek_yaz, electron_onbellek_oku, electron_onbellek_yolu };')(fs, path,
++        (s) => (/^\d+\.\d+\.\d+$/.test(String(s)) ? { surum: s } : null),
++        () => path.join(kk2, 'guncelleme'));
++      const yazdi = api.electron_onbellek_yaz({ surum: '45.5.0', sha256: 'd'.repeat(64), dosya: 'electron-v45.5.0-linux-x64.zip' });
++      const geri = api.electron_onbellek_oku();
++      kontrol('sha256 önbelleği yazılıp okunur',
++        yazdi === true && !!geri && geri.surum === '45.5.0' && geri.sha256 === 'd'.repeat(64));
++      fs.writeFileSync(api.electron_onbellek_yolu(), '{"surum":"x","sha256":"kisa"}');
++      kontrol('bozuk önbellek reddedilir', api.electron_onbellek_oku() === null);
++      try { fs.rmSync(kk2, { recursive: true, force: true }); } catch { }
++    }
++
++    const srcYer = ayikla('electron_yerel_zip_dogrula');
++    kontrol('electron_yerel_zip_dogrula tanımlı', !!srcYer);
++    if (srcYer) {
++      const kk3 = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-zip-'));
++      const kripto = require('node:crypto');
++      const dogrula = new Function('fs', 'path', 'crypto', srcYer + '\nreturn electron_yerel_zip_dogrula;')(fs, path, kripto);
++      const ad = 'electron-v45.5.0-linux-x64.zip';
++      const icerik = Buffer.from('sahte electron arsivi');
++      fs.writeFileSync(path.join(kk3, ad), icerik);
++      const dogruSha = kripto.createHash('sha256').update(icerik).digest('hex');
++      kontrol('doğru sha -> dogru', dogrula(kk3, '45.5.0', dogruSha).durum === 'dogru');
++      kontrol('yanlış sha -> bozuk', dogrula(kk3, '45.5.0', 'e'.repeat(64)).durum === 'bozuk');
++      kontrol('olmayan dosya -> yok', dogrula(kk3, '45.4.1', dogruSha).durum === 'yok');
++      try { fs.rmSync(kk3, { recursive: true, force: true }); } catch { }
++    }
++
++    kontrol('openPath Promise olarak ele alınır', /Promise\.resolve\(shell\.openPath/.test(main));
++    kontrol('"kaynak yok" iletisi gerekçe taşır', /Güncelleme kaynağı yok', 'Yerel klasörde imzalı paket/.test(main));
+   console.log('SONUÇ: ' + gecen + '/' + (gecen + kalan));
+   process.exit(kalan === 0 ? 0 : 1);
+ })();

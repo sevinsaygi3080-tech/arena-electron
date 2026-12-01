@@ -1,0 +1,14 @@
+--- a/guncelleme-imzala.sh
++++ b/guncelleme-imzala.sh
+@@ -63,6 +63,11 @@
+ SHA256="$(sha256sum "$CIKTI/$PAKET_ADI" | cut -d' ' -f1)"
+ bilgi "sha256 = $SHA256"
+ 
++# v3.99 — ayrı sha256 dosyası (minisign'dan bağımsız ikinci katman)
++printf '%s  %s\n' "$SHA256" "$PAKET_ADI" > "$CIKTI/$PAKET_ADI.sha256"
++
++# zsyncmake varsa kısmi indirme dosyası üret; yoksa zorunlu değil.
++command -v zsyncmake >/dev/null 2>&1 && { zsyncmake -o "$CIKTI/$PAKET_ADI.zsync" "$CIKTI/$PAKET_ADI" >/dev/null 2>&1 || true; }
+ # 1) paketi imzala
+ bilgi "paket imzalanıyor…"
+ rm -f "$CIKTI/$PAKET_ADI.minisig"

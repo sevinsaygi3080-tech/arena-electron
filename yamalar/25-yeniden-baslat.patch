@@ -1,0 +1,99 @@
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -1459,6 +1459,20 @@
+ };
+ let guncelleme_menu_ogesi = null;
+ 
++// v3.103 — Tıklanabilir bildirim: güncelleme kurulduktan sonra "yeniden başlat"
++// düğmesi. Masaüstü bildirimi tıklanınca guncelleme_yeniden_baslat() çalışır.
++// Dönüş: bildirim gösterildiyse true (çağıran yedek bildirim göstermez).
++function bildirim_tiklanabilir(baslik, govde, tiklama) {
++  gl('bildirim: ' + baslik + ' — ' + String(govde).replace(/\n/g, ' | '));
++  try {
++    if (!Notification.isSupported()) return false;
++    const n = new Notification({ title: baslik, body: String(govde).slice(0, 400), silent: false });
++    try { n.on('click', tiklama); } catch { }
++    n.show();
++    return true;
++  } catch { return false; }
++}
++
+ function guncelleme_bildir_ve_sor() {
+   const b = GUNCELLEME_DURUM.bulunan;
+   if (!b) return;
+@@ -1788,14 +1802,49 @@
+   GUNCELLEME_DURUM.sonuclandi = true;
+   GUNCELLEME_DURUM.bulunan = null;
+   gl('güncelleme: ' + b.surum + ' yerleştirildi (' + hedef + '), yedek: ' + y.yedek);
+-  dialog_yerine_bildirim(
+-    'Güncelleme kuruldu',
+-    'Sürüm ' + b.surum + ' yerleştirildi. Şu an çalışan sürüm kapanana kadar devam eder; ' +
+-    'uygulamayı kapatıp yeniden açtığınızda yeni sürüm etkin olur.'
++  // v3.103 — Bildirime tıklayınca uygulama kapanıp YENİ dosyayla açılır.
++  // Kullanıcı tıklamazsa eski davranış geçerli: kapatıp açınca yeni sürüm.
++  const gosterildi = bildirim_tiklanabilir(
++    'Güncelleme kuruldu — yeniden başlat',
++    'Sürüm ' + b.surum + ' yerleştirildi. Tıklayın: uygulama kapanır ve yeni sürümle açılır.',
++    () => { try { guncelleme_yeniden_baslat(); } catch { } }
+   );
++  if (!gosterildi) {
++    dialog_yerine_bildirim(
++      'Güncelleme kuruldu',
++      'Sürüm ' + b.surum + ' yerleştirildi. Şu an çalışan sürüm kapanana kadar devam eder; ' +
++      'uygulamayı kapatıp yeniden açtığınızda yeni sürüm etkin olur.'
++    );
++  }
+   guncelleme_menuyu_guncelle();
+   return { basarili: true, surum: b.surum, yedek: y.yedek };
+ }
++
++// v3.103 — Güncelleme yerleştirildikten sonra uygulamayı YENİ dosyayla açar.
++// AppImage'da process.execPath mount içindeki electron'dur; yeni AppImage'i
++// çalıştırmak için $APPIMAGE yolunu vermek ZORUNLU (yoksa eski mount açılır).
++function guncelleme_yeniden_baslat() {
++  const hedef = process.env.APPIMAGE;
++  if (!hedef || !fs.existsSync(hedef)) {
++    const neden = 'Uygulama AppImage olarak çalışmıyor ($APPIMAGE yok) — elle kapatıp açın.';
++    gl('güncelleme: ' + neden);
++    dialog_yerine_bildirim('Yeniden başlatılamadı', neden);
++    return { basarili: false, neden: neden };
++  }
++  try {
++    app.relaunch({ execPath: hedef, args: [] });
++    gl('güncelleme: yeniden başlatılıyor — ' + hedef);
++    // app.exit() DEĞİL app.quit(): çıkışta çerez yazımı (flushStore) beklensin.
++    app.quit();
++    return { basarili: true, hedef: hedef };
++  } catch (e) {
++    const neden = 'yeniden başlatma: ' + ((e && e.message) || e);
++    gl('güncelleme: ' + neden);
++    dialog_yerine_bildirim('Yeniden başlatılamadı', neden + ' — elle kapatıp açın.');
++    return { basarili: false, neden: neden };
++  }
++}
++
+ function guncelleme_menuyu_guncelle() {
+   // Menü çubuğundaki "Güncelleme var (…)" öğesini günceller.
+   try {
+--- a/guncelleme/testler/test-guncelleme.js
++++ b/guncelleme/testler/test-guncelleme.js
+@@ -149,6 +149,19 @@
+     kontrol('Electron bildirimi yalnız paket yokken çıkar', /if \(elle && !github\.paketVar\)/.test(dn));
+     kontrol('GitHub indirmesi başarılıysa akış DÖNER (paket çöpe gitmez)',
+       /return \{ durum: 'yeni', surum: hazir\.manifest\.surum, kaynak: hazir\.klasor \};/.test(dn));
++
++    // v3.103 — kurulum sonrası yeniden başlatma
++    const yb = ayikla('guncelleme_yeniden_baslat') || '';
++    const uy = ayikla('guncelleme_uygula') || '';
++    kontrol('yeniden başlatma işlevi tanımlı', !!yb);
++    kontrol('yeni AppImage $APPIMAGE yolundan açılır',
++      /app\.relaunch\(\{ execPath: hedef, args: \[\] \}\)/.test(yb));
++    kontrol('çıkış app.quit() ile (çerez yazımı beklensin)',
++      /app\.quit\(\)/.test(yb) && !/app\.exit\(0\)/.test(yb));
++    kontrol('APPIMAGE yoksa yeniden başlatma denenmez',
++      /if \(!hedef \|\| !fs\.existsSync\(hedef\)\)/.test(yb));
++    kontrol('kurulum bildirimi tıklanınca yeniden başlatır',
++      /bildirim_tiklanabilir\(/.test(uy) && /guncelleme_yeniden_baslat\(\)/.test(uy));
+   console.log('SONUÇ: ' + gecen + '/' + (gecen + kalan));
+   process.exit(kalan === 0 ? 0 : 1);
+ })();

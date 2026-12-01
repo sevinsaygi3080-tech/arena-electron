@@ -1,0 +1,393 @@
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -735,6 +735,38 @@
+   return path.join(veri, 'arena-ai', 'guncelleme');
+ }
+ 
++// ---------------------------------------------------------------------------
++// v3.98 — INDIRME KLASÖRÜ AYARI (kullanıcı menüden önce belirleyebilir)
++// Dosya: ~/.local/share/arena-ai/indirme-klasoru.json
++// ---------------------------------------------------------------------------
++const INDIREMLER_AYAR_DOSYASI = path.join(
++  process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'),
++  'arena-ai', 'indirme-klasoru.json'
++);
++
++function indirme_klasoru_ayari_oku() {
++  try {
++    const icerik = fs.readFileSync(INDIREMLER_AYAR_DOSYASI, 'utf8');
++    const nesne = JSON.parse(icerik);
++    if (nesne && nesne.dizin && fs.existsSync(nesne.dizin)) {
++      return nesne.dizin;
++    }
++  } catch { /* ayar dosyası yok veya bozuk -> varsayılan akışa düş */ }
++  return null;
++}
++
++function indirme_klasoru_ayari_yaz(dizin) {
++  try {
++    const veriDizini = path.dirname(INDIREMLER_AYAR_DOSYASI);
++    fs.mkdirSync(veriDizini, { recursive: true, mode: 0o700 });
++    fs.writeFileSync(INDIREMLER_AYAR_DOSYASI, JSON.stringify({ dizin }, null, 2), 'utf8');
++    return true;
++  } catch (e) {
++    gl('indirme klasörü ayarı kaydedilemedi: ' + ((e && e.message) || e));
++    return false;
++  }
++}
++
+ // Belirli bir TAM adresten indirir (yonlendirme takibi icin).
+ function ayna_indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
+   return new Promise((cozum) => {
+@@ -899,6 +931,125 @@
+ // paket kimlikleri de imzali manifestin icinden gelir.
+ const AYNA_INDIR_UC = 'https://drive.google.com/uc?export=download&id=%s&confirm=t';
+ 
++// ---------------------------------------------------------------------------
++// v3.97 — GUNCELLEME DENETLEME SIRA: 1) GitHub release, 2) yerel klasor, 3) Drive aynasi
++// Derleme zamani: ARENA_GITHUB_REPO=owner/repo ./arena-ai-appimage.sh
++const ARENA_GITHUB_REPO = process.env.ARENA_GITHUB_REPO || '__ARENA_GITHUB_REPO__';
++const ARENA_GITHUB_ACIK =
++  !!ARENA_GITHUB_REPO && ARENA_GITHUB_REPO.indexOf('__ARENA_') !== 0;
++
++function github_acik_mi() {
++  if (process.env.ARENA_GITHUB_KAPALI === '1') return false;   // --sade / test icin
++  return ARENA_GITHUB_ACIK;
++}
++
++// GitHub API'den en son release'i getirir ve surumu karsilastirir.
++// Kimlik gerektirmeyen (unauthenticated) istek icin oran siniri uygulidir,
++// ama sadece surum denetimi (kucuk JSON) icin yeterlidir.
++async function guncelleme_github_denetle(elle) {
++  if (!github_acik_mi()) return { durum: 'kapali' };
++
++  const parca = ARENA_GITHUB_REPO.split('/');
++  if (parca.length !== 2 || !parca[0] || !parca[1]) {
++    return { durum: 'hata', neden: 'ARENA_GITHUB_REPO gecersiz (owner/repo bekliyor, alindi: ' + ARENA_GITHUB_REPO + ')' };
++  }
++
++  const adres = 'https://api.github.com/repos/' + parca[0] + '/' + parca[1] + '/releases/latest';
++  return new Promise((cozum) => {
++    let veri = '';
++    let istek;
++    try {
++      istek = https.get(adres, {
++        headers: { 'User-Agent': 'ArenaAI-Updater' },
++        timeout: 60000,
++      }, (yanit) => {
++        yanit.on('data', (c) => { veri += c; });
++        yanit.on('end', () => {
++          if (yanit.statusCode !== 200) {
++            try { yanit.resume(); } catch { }
++            return cozum({ durum: 'hata', neden: 'GitHub API HTTP ' + yanit.statusCode });
++          }
++          let nesne;
++          try { nesne = JSON.parse(veri); } catch (e) {
++            return cozum({ durum: 'hata', neden: 'GitHub API JSON: ' + ((e && e.message) || e) });
++          }
++          const tag = String(nesne.tag_name || '').replace(/^v/, '');
++          if (!surum_coz(tag)) {
++            return cozum({ durum: 'hata', neden: 'GitHub surum cozulamadi: ' + tag });
++          }
++          // Electron surumuyle karsilastir (process.versions.electron, uygulama surumu degil)
++          const electronSurum = process.versions.electron || '0.0.0';
++          const karar = guncelleme_karari(electronSurum, { surum: tag });
++          cozum({ durum: karar.durum, surum: tag, release: nesne });
++        });
++      });
++    } catch (e) { return cozum({ durum: 'hata', neden: 'GitHub istek: ' + ((e && e.message) || e) }); }
++    istek.on('timeout', () => { try { istek.destroy(); } catch { } cozum({ durum: 'hata', neden: 'GitHub zaman asimi' }); });
++    istek.on('error', (e) => cozum({ durum: 'hata', neden: 'GitHub ag: ' + ((e && e.message) || e) }));
++  });
++}
++
++// GitHub release'dan AppImage varligini indirir ve yukleme icin hazirlar.
++// Dondurur: { durum: 'indirildi', manifest: { surum, dosya, sha256 }, klasor }
++//           veya { durum: 'hata', neden: ... }
++async function guncelleme_github_indir(release, elle) {
++  if (!release || !release.assets) {
++    return { durum: 'hata', neden: 'GitHub release\'de varlik listesi yok' };
++  }
++
++  const assets = release.assets;
++
++  // AppImage varligini bul (buyuk harf/kucuk harf dusunmez)
++  const appImageAsset = assets.find((a) => a.name && a.name.toLowerCase().endsWith('.appimage'));
++  if (!appImageAsset) {
++    return { durum: 'hata', neden: 'GitHub release\'de AppImage varligi bulunamadi' };
++  }
++
++  const klasor = guncelleme_klasoru();
++  try { fs.mkdirSync(klasor, { recursive: true, mode: 0o700 }); } catch { }
++
++  const dosyaAdi = appImageAsset.name;
++  const paketYol = path.join(klasor, dosyaAdi);
++
++  // Indir (redirect takibi icin ayna_indir_url kullanilir — GitHub CDN yonlendirir)
++  const indir = await ayna_indir_url(
++    appImageAsset.browser_download_url,
++    paketYol,
++    elle ? (b) => {
++      try { dialog_yerine_bildirim('Güncelleme indiriliyor', 'GitHub — ' + Math.round(b / 1024 / 1024) + ' MB'); } catch { }
++    } : undefined,
++    0,
++    0
++  );
++  if (!indir.basarili) {
++    return { durum: 'hata', neden: 'GitHub indirme: ' + indir.neden };
++  }
++
++  // SHA256 hesapla (manifest icin)
++  const icerik = fs.readFileSync(paketYol);
++  const sha = crypto.createHash('sha256').update(icerik).digest('hex');
++
++  // .minisig varsa indir (imza dogrulama paketle_hazirla'da yapilir)
++  const sigAsset = assets.find((a) => a.name === dosyaAdi + '.minisig');
++  let imzaYol = null;
++  if (sigAsset) {
++    const imzaHedef = paketYol + '.minisig';
++    const indirSig = await ayna_indir_url(sigAsset.browser_download_url, imzaHedef);
++    if (indirSig.basarili) imzaYol = imzaHedef;
++  }
++
++  const manifest = {
++    surum: String(release.tag_name || '').replace(/^v/, ''),
++    dosya: dosyaAdi,
++    sha256: sha,
++    imza: imzaYol
++  };
++
++  gl('güncelleme: GitHub\'dan indirildi ' + dosyaAdi + ' (' + indir.boy + ' bayt, sha256=' + sha.slice(0, 16) + '...)');
++
++  return { durum: 'indirildi', manifest: manifest, klasor: klasor };
++}
++
+ // Tek bir dosyayi HTTPS ile indirir. Yeniden baslatilabilir (Range).
+ function ayna_indir(dosyaId, hedefYol, ilerleme, _yonSayisi) {
+   // v3.61 — OLCULDU: Drive indirme adresi HTTP 303 ile yonlendiriyor.
+@@ -1170,59 +1321,157 @@
+ 
+ async function guncelleme_denetle(elle) {
+   const mevcut = app.getVersion();
++  GUNCELLEME_DURUM.denetlendi = true;
++  GUNCELLEME_DURUM.hata = null;
+ 
+-  // 1) Ayna (varsa) — indirir, dogrulamaz (dogrulama asagida, tek yerde)
+-  let ayna = { durum: 'kapali' };
+-  if (ayna_acik_mi()) {
+-    try { ayna = await guncelleme_ayna_hazirla(elle); }
+-    catch (e) { ayna = { durum: 'erisilemedi', neden: 'ayna: ' + ((e && e.message) || e) }; }
+-    if (ayna.durum === 'erisilemedi') gl('güncelleme: ayna erişilemedi, yerel klasöre düşülüyor — ' + ayna.neden);
+-    if (ayna.durum === 'hata') gl('güncelleme: AYNA HATASI — ' + ayna.neden);
++  // -------------------------------------------------------------------------
++  // 1) GitHub release (kullanici istedigi sirada ilk adim — sadece BILDIRIM,
++  //    yerel klasor ve Drive'i ENGELLEMEZ)
++  // -------------------------------------------------------------------------
++  let githubYeni = false;
++  let githubSurum = null;
++  if (github_acik_mi()) {
++    let github;
++    try { github = await guncelleme_github_denetle(elle); }
++    catch (e) { github = { durum: 'hata', neden: 'github: ' + ((e && e.message) || e) }; }
++    if (github.durum === 'hata') {
++      GUNCELLEME_DURUM.hata = github.neden;
++      gl('güncelleme: GITHUB HATASI — ' + github.neden);
++      if (elle) { try { dialog_yerine_bildirim('Hata: ' + github.neden); } catch { } }
++      // GitHub hatasi gercekten engellemez: siradaki kaynaga devam
++    } else if (github.durum === 'yeni') {
++      githubYeni = true;
++      githubSurum = github.surum;
++      gl('güncelleme: GitHub\'de yeni Electron surumu var: ' + github.surum +
++         ' (kurulu: ' + (process.versions.electron || 'bilinmiyor') + ')');
++      if (elle) { try { dialog_yerine_bildirim('Yeni sürüm ' + github.surum + ' mevcut', 'Electron release: ' + github.surum); } catch { } }
++
++      // GitHub'dan AppImage'i indirip yukleme icin hazirla (gercek yükseltme icin)
++      try {
++        const hazir = await guncelleme_github_indir(github.release, elle);
++        if (hazir.durum === 'indirildi') {
++          GUNCELLEME_DURUM.bulunan = {
++            surum: hazir.manifest.surum,
++            manifest: hazir.manifest,
++            kaynak: hazir.klasor
++          };
++          gl('güncelleme: GitHub paketi yukleme icin hazir — ' + hazir.manifest.dosya);
++        } else {
++          gl('güncelleme: GitHub indirme basarisiz — ' + hazir.neden);
++        }
++      } catch (e) {
++        gl('güncelleme: GitHub indirme istisnasi — ' + ((e && e.message) || e));
++      }
++
++      guncelleme_menuyu_guncelle();
++    } else {
++      // ayni / eski -> GitHub'da yeni surum yok
++      if (elle) { try { dialog_yerine_bildirim('Zaten güncel', 'Electron sürümü ' + (process.versions.electron || 'bilinmiyor') + ' — GitHub release\'de yeni sürüm yok.'); } catch { } }
++      guncelleme_menuyu_guncelle();
++    }
+   }
+ 
++  // -------------------------------------------------------------------------
++  // 2) Yerel klasor (AppImage guncelleme paketi icin kaynak)
++  // -------------------------------------------------------------------------
+   const klasor = guncelleme_klasoru();
+   const k = guncelleme_kaynagi_oku(klasor);
+-  GUNCELLEME_DURUM.denetlendi = true;
+-  GUNCELLEME_DURUM.hata = null;
+ 
+-  if (k.durum === 'yok') {
+-    GUNCELLEME_DURUM.bulunan = null;
+-    gl('güncelleme: kaynak yok (' + klasor + ') — ' + k.neden);
+-    if (elle) { try { dialog_yerine_bildirim('Güncelleme klasörü yok', klasor + '\n\n' + k.neden); } catch { } }
+-    guncelleme_menuyu_guncelle();
+-    return { durum: 'yok', neden: k.neden };
+-  }
+   if (k.durum === 'hata') {
+     GUNCELLEME_DURUM.bulunan = null;
+     GUNCELLEME_DURUM.hata = k.neden;
+     gl('güncelleme: HATA — ' + k.neden);
+-    if (elle) { try { dialog_yerine_bildirim('Güncelleme denetlenemedi', k.neden); } catch { } }
++    if (elle) { try { dialog_yerine_bildirim('Hata: ' + k.neden); } catch { } }
+     guncelleme_menuyu_guncelle();
+     return { durum: 'hata', neden: k.neden };
+   }
+ 
+-  const karar = guncelleme_karari(mevcut, k.manifest);
+-  gl('güncelleme: mevcut=' + mevcut + ' kaynak=' + k.manifest.surum + ' karar=' + karar.durum);
+-
+-  if (karar.durum === 'yeni') {
+-    GUNCELLEME_DURUM.bulunan = { surum: k.manifest.surum, manifest: k.manifest, kaynak: klasor };
+-    guncelleme_bildir_ve_sor();
+-  } else {
++  if (k.durum === 'var') {
++    const karar = guncelleme_karari(mevcut, k.manifest);
++    gl('güncelleme: mevcut=' + mevcut + ' yerel=' + k.manifest.surum + ' karar=' + karar.durum);
++    if (karar.durum === 'yeni') {
++      GUNCELLEME_DURUM.bulunan = { surum: k.manifest.surum, manifest: k.manifest, kaynak: klasor };
++      guncelleme_bildir_ve_sor();
++      guncelleme_menuyu_guncelle();
++      return { durum: 'yeni', surum: k.manifest.surum, kaynak: klasor };
++    }
+     GUNCELLEME_DURUM.bulunan = null;
+     if (karar.durum === 'eski') {
+-      // Sessiz engelleme yasak: neden kurulmadığını SÖYLE.
+       GUNCELLEME_DURUM.hata = 'Kaynaktaki sürüm (' + karar.surum + ') kuruludan (' + mevcut + ') ESKİ — kurulmadı.';
+       gl('güncelleme: sürüm düşürme reddedildi (' + karar.surum + ' < ' + mevcut + ')');
+-      if (elle) { try { dialog_yerine_bildirim('Sürüm düşürme reddedildi', GUNCELLEME_DURUM.hata); } catch { } }
+-    } else if (elle) {
+-      try { dialog_yerine_bildirim('Güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { }
++      if (elle) { try { dialog_yerine_bildirim('Hata: ' + GUNCELLEME_DURUM.hata); } catch { } }
++    } else if (elle && !githubYeni) {
++      try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { }
+     }
++    guncelleme_menuyu_guncelle();
++    return { durum: karar.durum, surum: mevcut };
+   }
++
++  // -------------------------------------------------------------------------
++  // 3) Drive aynasi (yerel klasor yoksa)
++  // -------------------------------------------------------------------------
++  if (k.durum === 'yok') {
++    gl('güncelleme: yerel klasör yok, Drive aynasına düşülüyor — ' + k.neden);
++  }
++
++  let ayna = { durum: 'kapali' };
++  if (ayna_acik_mi()) {
++    try { ayna = await guncelleme_ayna_hazirla(elle); }
++    catch (e) { ayna = { durum: 'erisilemedi', neden: 'ayna: ' + ((e && e.message) || e) }; }
++    if (ayna.durum === 'erisilemedi') gl('güncelleme: ayna erişilemedi — ' + ayna.neden);
++    if (ayna.durum === 'hata') gl('güncelleme: AYNA HATASI — ' + ayna.neden);
++  }
++
++  if (ayna.durum === 'kapali') {
++    gl('güncelleme: kaynak yok (yerel klasör yok ve Drive aynası kapalı)');
++    GUNCELLEME_DURUM.bulunan = null;
++    GUNCELLEME_DURUM.hata = 'güncelleme kaynağı yok';
++    if (elle) { try { dialog_yerine_bildirim('Hata: Güncelleme kaynağı yok'); } catch { } }
++    guncelleme_menuyu_guncelle();
++    return { durum: 'yok', neden: 'güncelleme kaynağı yok' };
++  }
++
++  if (ayna.durum === 'erisilemedi') {
++    GUNCELLEME_DURUM.bulunan = null;
++    GUNCELLEME_DURUM.hata = ayna.neden || 'Drive aynası erişilemedi';
++    gl('güncelleme: HATA — ' + GUNCELLEME_DURUM.hata);
++    if (elle) { try { dialog_yerine_bildirim('Hata: ' + GUNCELLEME_DURUM.hata); } catch { } }
++    guncelleme_menuyu_guncelle();
++    return { durum: 'hata', neden: GUNCELLEME_DURUM.hata };
++  }
++
++  if (ayna.durum === 'hata') {
++    GUNCELLEME_DURUM.bulunan = null;
++    GUNCELLEME_DURUM.hata = ayna.neden;
++    gl('güncelleme: HATA — ' + ayna.neden);
++    if (elle) { try { dialog_yerine_bildirim('Hata: ' + ayna.neden); } catch { } }
++    guncelleme_menuyu_guncelle();
++    return { durum: 'hata', neden: ayna.neden };
++  }
++
++  if (ayna.durum === 'guncel') {
++    GUNCELLEME_DURUM.bulunan = null;
++    if (elle && !githubYeni) { try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { } }
++    guncelleme_menuyu_guncelle();
++    return { durum: 'ayni', surum: mevcut };
++  }
++
++  if (ayna.durum === 'indirildi') {
++    GUNCELLEME_DURUM.bulunan = { surum: ayna.manifest.surum, manifest: ayna.manifest, kaynak: 'drive' };
++    guncelleme_bildir_ve_sor();
++    guncelleme_menuyu_guncelle();
++    return { durum: 'yeni', surum: ayna.manifest.surum, kaynak: 'drive' };
++  }
++
++  // Bilinmeyen durum
++  GUNCELLEME_DURUM.bulunan = null;
++  GUNCELLEME_DURUM.hata = 'bilinmeyen güncelleme durumu';
++  gl('güncelleme: HATA — ' + GUNCELLEME_DURUM.hata);
++  if (elle) { try { dialog_yerine_bildirim('Hata: ' + GUNCELLEME_DURUM.hata); } catch { } }
+   guncelleme_menuyu_guncelle();
+-  return karar;
++  return { durum: 'hata', neden: GUNCELLEME_DURUM.hata };
+ }
+-
+-// Modal ileti kutusu yerine bildirim (pencere yoksa da çalışır)
++// Modal ileti kutusu yerine bildirim (pencere yoksa da çalı¸sr)
+ function dialog_yerine_bildirim(baslik, govde) {
+   gl('bildirim: ' + baslik + ' — ' + String(govde).replace(/\n/g, ' | '));
+   try {
+@@ -1728,6 +1977,21 @@
+               if (hata2) gl('güncelleme klasörü açılamadı: ' + hata2);
+             } catch (e) { gl('güncelleme klasörü: ' + ((e && e.message) || e)); }
+           } },
++        { label: 'İndirme Klasörünü Değiştir…', click: () => {
++            const secim = dialog.showOpenDialogSync(null, {
++              properties: ['openDirectory', 'createDirectory'],
++              defaultPath: indirme_klasoru_ayari_oku() || indirmeDiziniBul(),
++              title: 'Varsayılan İndirme Klasörünü Seç'
++            });
++            if (!secim || secim.length === 0) return;
++            const secilen = secim[0];
++            if (indirme_klasoru_ayari_yaz(secilen)) {
++              gl('indirme klasörü ayarlandı: ' + secilen);
++              try {
++                dialog_yerine_bildirim('İndirme Klasörü Ayarlandı', secilen);
++              } catch { }
++            }
++          } },
+         { type: 'separator' },
+         { label: 'Arena.ai sitesini aç', click: () => harici_ac(URL_HEDEF, 'menü: yardım') },
+       ] },
+@@ -4933,6 +5197,7 @@
+     }
+   })();
+ }
++
+ MAINJS
+ 
+ # ---- preload.js ------------------------------------------------------------
+--- a/app/main.js
++++ b/app/main.js
+@@ -4924,2 +4924,2 @@
+   })();
+-}
+\ No newline at end of file
++}

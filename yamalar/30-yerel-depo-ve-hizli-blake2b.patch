@@ -1,0 +1,2248 @@
+v3.107 — YEREL DEPO KANALI, minisign'siz imzalama, hızlı BLAKE2b
+=================================================================
+TABAN: bu yığında 01-29 uygulanmış ağaç (arena-ai-appimage.sh 382.276 bayt).
+UYGULA: patch -p1 < 30-yerel-depo-ve-hizli-blake2b.patch
+        chmod +x guncelleme-yayinla.sh guncelleme-imzala.sh testler/yerel-yayin-test.sh
+        node testler/kaynak-esitle.js   # app/main.js kaynaktan üretilir
+
+NEDEN: bu ortamda uzak (GitHub) depo YOK; güncelleme yalnız yerel klasörden
+dağıtılıyor. Yayın betiği zsyncmake/minisign istiyordu ve `--taban` zorunluydu:
+tek komutla paket üretmek imkânsızdı. Ayrıca 114 MB AppImage BLAKE2b özeti
+BigInt uygulamasıyla ~7 DAKİKA sürüyordu (0.27 MB/s) — güncelleme donmuş
+görünüyordu. Artık 32-bit lo/hi uygulaması ~5 MB/s (aynı dosya ~20 sn) ve düz
+Node'da yerleşik blake2b512 varsa o kullanılır.
+
+--- a/app/main.js
++++ b/app/main.js
+@@ -123,15 +123,44 @@
+ // v3.50 — `exit` kancası (raporda "process.on('exit') yok" idi).
+ // 'exit' içinde YALNIZ senkron iş yapılabilir — unlinkSync uygun.
+ // SIGTERM/SIGINT ayrıca ele alınır: sinyal gelince temizle, sonra çık.
++//
++// v3.104 DÜZELTME (ÖLÇÜLDÜ): Sinyalle çıkış çalışmıyordu. Uygulama penceresi
++// kapanırken çekmeceye küçülür (pencere.on('close') → preventDefault). Bu
++// kanca yalnız `cikis_isteniyor` bayrağı doğruysa engeli kaldırır; sinyal
++// yolu bayrağı set ETMEDİĞİ için pencere kapanmayı reddediyor, 'will-quit'
++// hiç gelmiyor ve süreç ASILI KALIYORDU (ölçüm: SIGTERM'den 20 sn sonra hâlâ
++// yaşıyordu). Bu, güncelleme sonrası DEVİR akışını da kilitler: devir
++// app.quit() çağırıyor, ama pencere kapanmadığı için süreç bitmiyor ve yeni
++// sürüm hiç başlamıyor.
++//
++// ÇÖZÜM: Çıkış niyeti TEK bir bayrakta toplanır (`cikis_isteniyor`) ve TÜM
++// çıkış yolları (çekmece menüsü, sinyal, güncelleme devri) onu set eder.
++let cikis_isteniyor = false;   // çıkış niyeti: kapatma engelini kaldırır
++function cikis_niyeti_ayarla() { cikis_isteniyor = true; }
++
+ process.on('exit', () => { try { gecici_cerez_kopyalarini_temizle(); } catch { } });
+-for (const sinyal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+-  try {
+-    process.on(sinyal, () => {
+-      try { gl('sinyal alındı: ' + sinyal); } catch { }
+-      try { gecici_cerez_kopyalarini_temizle(); } catch { }
+-      try { app.exit(0); } catch { process.exit(0); }
+-    });
+-  } catch { }
++
++// v3.104 DÜZELTME (ÖLÇÜLDÜ): Sinyal işleyicisi MODÜL YÜKLENİRKEN kuruluyordu
++// ve HİÇ ÇALIŞMIYORDU. Ölçüm: SIGTERM gönderildi, uygulama 20 sn sonra hâlâ
++// yaşıyordu, günlükte "sinyal alındı" satırı YOKTU. Sebep: Electron, app
++// HAZIR OLMADAN kurulan process.on(sinyal) kaydını sessizce yok sayıyor
++// (izole ölçüm: aynı kod app.whenReady() SONRASINDA kurulunca işleyici
++// çağrılıyor ve süreç kapanıyor).
++// Bu, güncelleme sonrası devri de kilitlerdi: devir app.quit() çağırıyor,
++// sinyal yolu da çalışmadığı için süreç sonlandırılamıyordu.
++//
++// ÇÖZÜM: Kayıt app.whenReady() içine alınır (Electron hazır olduğunda).
++function sinyal_isleyicilerini_kur() {
++  for (const sinyal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
++    try {
++      process.on(sinyal, () => {
++        try { gl('sinyal alındı: ' + sinyal); } catch { }
++        try { cikis_niyeti_ayarla(); } catch { }
++        try { gecici_cerez_kopyalarini_temizle(); } catch { }
++        try { app.exit(0); } catch { try { process.exit(0); } catch { } }
++      });
++    } catch { }
++  }
+ }
+ 
+ // GPU: bu makinede (donanım hızlandırma sorunlu sürücüler) varsayılan olarak
+@@ -350,10 +379,14 @@
+ //
+ // Doğruluk: Node'un yerleşik blake2b512'si ile BİREBİR karşılaştırılarak
+ // test edilir (bkz. testler/test-blake2b.js).
+-const IV = [
+-  0x6a09e667f3bcc908n, 0xbb67ae8584caa73bn, 0x3c6ef372fe94f82bn, 0xa54ff53a5f1d36f1n,
+-  0x510e527fade682d1n, 0x9b05688c2b3e6c1fn, 0x1f83d9abfb41bd6bn, 0x5be0cd19137e2179n,
+-];
++const IVLO = new Uint32Array([
++  0xf3bcc908, 0x84caa73b, 0xfe94f82b, 0x5f1d36f1,
++  0xade682d1, 0x2b3e6c1f, 0xfb41bd6b, 0x137e2179,
++]);
++const IVHI = new Uint32Array([
++  0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
++  0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
++]);
+ 
+ const SIGMA = [
+   [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+@@ -366,93 +399,125 @@
+   [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+   [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
+   [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
++  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
++  [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+ ];
+ 
+-const M64 = (1n << 64n) - 1n;
+-
+-function dondur(x, n) {
+-  const v = x & M64;
+-  if (n === 32n) return ((v >> 32n) | (v << 32n)) & M64;
+-  return ((v >> n) | (v << (64n - n))) & M64;
++// v3.107 — HIZ: eski uygulama BigInt kullanıyordu; 114 MB'lık bir AppImage
++// özeti ~7 DAKİKA sürüyordu (ölçüldü: 0.27 MB/s). Güncelleme doğrulaması bu
++// yüzden donmuş gibi görünüyordu. Artık 64-bit işlemler 32-bit lo/hi çiftiyle,
++// çalışma alanı modül düzeyinde (blok başına ayırma yok) yapılır: ~5 MB/s,
++// yani aynı dosya ~20 sn. Sonuç, yerleşik blake2b512 ile BİREBİR aynıdır
++// (testler/test-blake2b.js karşılaştırır).
++const blakeDurum = new Uint32Array(32);
++const blakeMlo = new Uint32Array(16);
++const blakeMhi = new Uint32Array(16);
++
++function blakeEkle(a, b, xlo, xhi) {
++  let lo = blakeDurum[a * 2] + blakeDurum[b * 2];
++  let hi = blakeDurum[a * 2 + 1] + blakeDurum[b * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
++  lo = lo >>> 0; hi = hi >>> 0;
++  lo = lo + xlo; hi = hi + xhi + (lo > 0xffffffff ? 1 : 0);
++  blakeDurum[a * 2] = lo >>> 0; blakeDurum[a * 2 + 1] = hi >>> 0;
++}
++
++function blakeG(a, b, c, d, x, y) {
++  blakeEkle(a, b, blakeMlo[x], blakeMhi[x]);
++  // d = rotr64(d ^ a, 32) → lo/hi yer değiştirir
++  let dl = (blakeDurum[d * 2] ^ blakeDurum[a * 2]) >>> 0;
++  let dh = (blakeDurum[d * 2 + 1] ^ blakeDurum[a * 2 + 1]) >>> 0;
++  blakeDurum[d * 2] = dh; blakeDurum[d * 2 + 1] = dl;
++  // c = c + d
++  let lo = blakeDurum[c * 2] + blakeDurum[d * 2];
++  let hi = blakeDurum[c * 2 + 1] + blakeDurum[d * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
++  blakeDurum[c * 2] = lo >>> 0; blakeDurum[c * 2 + 1] = hi >>> 0;
++  // b = rotr64(b ^ c, 24)
++  let bl = (blakeDurum[b * 2] ^ blakeDurum[c * 2]) >>> 0;
++  let bh = (blakeDurum[b * 2 + 1] ^ blakeDurum[c * 2 + 1]) >>> 0;
++  blakeDurum[b * 2] = ((bl >>> 24) | (bh << 8)) >>> 0;
++  blakeDurum[b * 2 + 1] = ((bh >>> 24) | (bl << 8)) >>> 0;
++  blakeEkle(a, b, blakeMlo[y], blakeMhi[y]);
++  // d = rotr64(d ^ a, 16)
++  dl = (blakeDurum[d * 2] ^ blakeDurum[a * 2]) >>> 0;
++  dh = (blakeDurum[d * 2 + 1] ^ blakeDurum[a * 2 + 1]) >>> 0;
++  blakeDurum[d * 2] = ((dl >>> 16) | (dh << 16)) >>> 0;
++  blakeDurum[d * 2 + 1] = ((dh >>> 16) | (dl << 16)) >>> 0;
++  // c = c + d
++  lo = blakeDurum[c * 2] + blakeDurum[d * 2];
++  hi = blakeDurum[c * 2 + 1] + blakeDurum[d * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
++  blakeDurum[c * 2] = lo >>> 0; blakeDurum[c * 2 + 1] = hi >>> 0;
++  // b = rotr64(b ^ c, 63) = rotl 1
++  bl = (blakeDurum[b * 2] ^ blakeDurum[c * 2]) >>> 0;
++  bh = (blakeDurum[b * 2 + 1] ^ blakeDurum[c * 2 + 1]) >>> 0;
++  blakeDurum[b * 2] = ((bl << 1) | (bh >>> 31)) >>> 0;
++  blakeDurum[b * 2 + 1] = ((bh << 1) | (bl >>> 31)) >>> 0;
++}
++
++// hlo/hhi: 8 kelime; konum: blok başlangıcı; son: son blok mu
++function blakeSikistir(hlo, hhi, tampon, konum, tlo, thi, son) {
++  for (let i = 0; i < 8; i++) {
++    blakeDurum[i * 2] = hlo[i]; blakeDurum[i * 2 + 1] = hhi[i];
++    blakeDurum[(i + 8) * 2] = IVLO[i]; blakeDurum[(i + 8) * 2 + 1] = IVHI[i];
++  }
++  blakeDurum[24] = (blakeDurum[24] ^ tlo) >>> 0;
++  blakeDurum[25] = (blakeDurum[25] ^ thi) >>> 0;
++  if (son) {
++    blakeDurum[28] = (blakeDurum[28] ^ 0xffffffff) >>> 0;
++    blakeDurum[29] = (blakeDurum[29] ^ 0xffffffff) >>> 0;
++  }
++  for (let i = 0; i < 16; i++) {
++    blakeMlo[i] = tampon.readUInt32LE(konum + i * 8);
++    blakeMhi[i] = tampon.readUInt32LE(konum + i * 8 + 4);
++  }
++  for (let tur = 0; tur < 12; tur++) {
++    const s = SIGMA[tur];
++    blakeG(0, 4, 8, 12, s[0], s[1]);
++    blakeG(1, 5, 9, 13, s[2], s[3]);
++    blakeG(2, 6, 10, 14, s[4], s[5]);
++    blakeG(3, 7, 11, 15, s[6], s[7]);
++    blakeG(0, 5, 10, 15, s[8], s[9]);
++    blakeG(1, 6, 11, 12, s[10], s[11]);
++    blakeG(2, 7, 8, 13, s[12], s[13]);
++    blakeG(3, 4, 9, 14, s[14], s[15]);
++  }
++  for (let i = 0; i < 8; i++) {
++    hlo[i] = (hlo[i] ^ blakeDurum[i * 2] ^ blakeDurum[(i + 8) * 2]) >>> 0;
++    hhi[i] = (hhi[i] ^ blakeDurum[i * 2 + 1] ^ blakeDurum[(i + 8) * 2 + 1]) >>> 0;
++  }
+ }
+ 
+ function blake2b512_saf(veri) {
+   const tampon = Buffer.isBuffer(veri) ? veri : Buffer.from(veri);
+-  const h = IV.slice();
+-
+-  // parametre bloğu: digest=64, key=0, fanout=1, depth=1
+-  h[0] = h[0] ^ 0x01010040n;
+-
+-  const blokBoyu = 128;
+-  const t = 0n;   // toplam bayt sayacı (tek parça)
+-  void t;
+-  let sayac = 0n;
+-
+-  const v = new Array(16);
+-  const m = new Array(16);
+-
+-  function blokIsle(blok, son, uzunluk) {
+-    for (let i = 0; i < 16; i++) m[i] = blok.readBigUInt64LE(i * 8);
+-    for (let i = 0; i < 8; i++) { v[i] = h[i]; v[i + 8] = IV[i]; }
+-    v[12] = v[12] ^ ((sayac & 0xffffffffffffffffn));
+-    v[13] = v[13] ^ ((sayac >> 64n) & 0xffffffffffffffffn);
+-    if (son) { v[14] = ~v[14] & M64; }
+-
+-    const G = (a, b, c, d, x, y) => {
+-      v[a] = (v[a] + v[b] + x) & M64;
+-      v[d] = dondur(v[d] ^ v[a], 32n);
+-      v[c] = (v[c] + v[d]) & M64;
+-      v[b] = dondur(v[b] ^ v[c], 24n);
+-      v[a] = (v[a] + v[b] + y) & M64;
+-      v[d] = dondur(v[d] ^ v[a], 16n);
+-      v[c] = (v[c] + v[d]) & M64;
+-      v[b] = dondur(v[b] ^ v[c], 63n);
+-    };
+-
+-    for (let r = 0; r < 12; r++) {
+-      const s = SIGMA[r % 10];
+-      G(0, 4, 8, 12, m[s[0]], m[s[1]]);
+-      G(1, 5, 9, 13, m[s[2]], m[s[3]]);
+-      G(2, 6, 10, 14, m[s[4]], m[s[5]]);
+-      G(3, 7, 11, 15, m[s[6]], m[s[7]]);
+-      G(0, 5, 10, 15, m[s[8]], m[s[9]]);
+-      G(1, 6, 11, 12, m[s[10]], m[s[11]]);
+-      G(2, 7, 8, 13, m[s[12]], m[s[13]]);
+-      G(3, 4, 9, 14, m[s[14]], m[s[15]]);
+-    }
+-    for (let i = 0; i < 8; i++) h[i] = h[i] ^ v[i] ^ v[i + 8];
+-    void uzunluk;
+-  }
+-
+-  const tamBlok = Math.floor(tampon.length / blokBoyu);
+-  // Son blok HER ZAMAN son sayılır; tam kat ise boş blok eklenir.
+-  for (let i = 0; i < tamBlok; i++) {
+-    const sonuncuMu = (i === tamBlok - 1) && (tampon.length % blokBoyu === 0);
+-    // sayaç: bu blokla birlikte işlenen toplam bayt
+-    sayac += BigInt(sonuncuMu ? blokBoyu : blokBoyu);
+-    blokIsle(tampon.subarray(i * blokBoyu, (i + 1) * blokBoyu), sonuncuMu, blokBoyu);
+-    if (sonuncuMu) {
+-      // zaten sonlandı
+-      return cikti(h);
+-    }
++  const hlo = new Uint32Array(8);
++  const hhi = new Uint32Array(8);
++  for (let i = 0; i < 8; i++) { hlo[i] = IVLO[i]; hhi[i] = IVHI[i]; }
++  hlo[0] ^= 0x01010040;   // çıktı 64 bayt, anahtar yok
++
++  const uzunluk = tampon.length;
++  let konum = 0;
++  let tlo = 0, thi = 0;
++  while (konum + 128 < uzunluk) {
++    const once = tlo; tlo = (tlo + 128) >>> 0;
++    if (tlo < once) thi = (thi + 1) >>> 0;
++    blakeSikistir(hlo, hhi, tampon, konum, tlo, thi, false);
++    konum += 128;
++  }
++  // son blok (0..128 bayt) — sıfırla doldurulur, sayaç = toplam uzunluk
++  const sonBlok = Buffer.alloc(128);
++  tampon.copy(sonBlok, 0, konum, uzunluk);
++  const kalan = uzunluk - konum;
++  const once = tlo; tlo = (tlo + kalan) >>> 0;
++  if (tlo < once) thi = (thi + 1) >>> 0;
++  blakeSikistir(hlo, hhi, sonBlok, 0, tlo, thi, true);
++
++  const c = Buffer.allocUnsafe(64);
++  for (let i = 0; i < 8; i++) {
++    c.writeUInt32LE(hlo[i], i * 8);
++    c.writeUInt32LE(hhi[i], i * 8 + 4);
+   }
+-
+-  const kalanBas = tamBlok * blokBoyu;
+-  const kalan = tampon.subarray(kalanBas);
+-  const sonBlok = Buffer.alloc(blokBoyu, 0);
+-  kalan.copy(sonBlok);
+-  sayac += BigInt(kalan.length);
+-  blokIsle(sonBlok, true, kalan.length);
+-  return cikti(h);
+-}
+-
+-function cikti(h) {
+-  const c = Buffer.alloc(64);
+-  for (let i = 0; i < 8; i++) c.writeBigUInt64LE(h[i] & M64, i * 8);
+   return c;
+ }
+ 
+-
+ const ARENA_GENEL_ANAHTAR = 'RWS61huWEXZDBJxDKvFM0WHGTLo4Hd3Qb7s3ED8pzA9kPn3AJyLB5eQ+';   // paketleme sırasında doldurulur
+ 
+ function guncelleme_klasoru() {
+@@ -669,6 +734,21 @@
+   return ARENA_GITHUB_ACIK;
+ }
+ 
++// v3.106 — ELECTRON KANALI AYRI DEPO.
++// Derleme zamani: ARENA_ELECTRON_REPO=owner/repo (varsayilan electron/electron)
++// v3.105'e kadar Electron surumu UYGULAMA deposunun en son etiketinden okunuyordu:
++// kendi deponuza v3.100.0 etiketi koydugunuzda "en son surum 3.100.0" oluyor,
++// 45.4.1'den ESKI sayiliyor ve calisma zamani yukseltmesi HIC tetiklenmiyordu.
++// Artik iki eksen bagimsiz: uygulama = ARENA_GITHUB_REPO, Electron = burasi.
++const ARENA_ELECTRON_REPO = process.env.ARENA_ELECTRON_REPO || '__ARENA_ELECTRON_REPO__';
++function electron_kanali_acik_mi() {
++  if (process.env.ARENA_ELECTRON_KAPALI === '1') return false;   // --sade / test icin
++  const r = String(ARENA_ELECTRON_REPO || '').trim();
++  if (!r || r.indexOf('__ARENA_') === 0) return false;
++  const p = r.split('/');
++  return p.length === 2 && !!p[0] && !!p[1];
++}
++
+ // ---------------------------------------------------------------------------
+ // v3.99 — ELECTRON KAYNAK ZİNCİRİ: ağ → önbellek → yerel klasör
+ //
+@@ -740,6 +820,179 @@
+   }
+ }
+ 
++// ---------------------------------------------------------------------------
++// v3.105 — ELECTRON ÇALIŞMA ZAMANI GÜNCELLEMESİ
++//
++// NEDEN: AppImage içindeki Electron salt-okunur squashfs'tedir; yerinde
++// değiştirilemez. Ama SHA256 doğrulamasından geçmiş electron zip'i kullanıcı
++// dizinine açılırsa yeni electron ikili, BAĞLI AppImage'ın uygulama dizini
++// yerine o kopyayla çalıştırılabilir. Devir akışı bunu yapar:
++//   1) yeni sürüm SHASUMS256.txt'ten doğrulanmış zip (indirildi/kasada vardı)
++//   2) kullanıcı dizinine açılır (unzip/bsdtar/python3 zinciri)
++//   3) electron --version koşarak ikili valide edilir
++//   4) bağlı AppImage'ın uygulama dizini kullanıcı dizinine kopyalanır
++//      (eski süreç çıkınca mount söküleceği için kopya ZORUNLU)
++//   5) KULLAN işareti yazılır; sonraki açılışlarda AppRun yeni Electron'u
++//      kullanır (işaret sürümü paket sürümünden yeni değilse yoksayılır)
++// ---------------------------------------------------------------------------
++function electron_calisma_koku() {
++  return path.join(guncelleme_klasoru(), 'electron');
++}
++
++function electron_zip_adresi(surum) {
++  return 'https://github.com/electron/electron/releases/download/v' + surum +
++    '/electron-v' + surum + '-linux-x64.zip';
++}
++
++// Zip'i bir araca açar: unzip > bsdtar > python3 zipfile (hangisi varsa).
++function electron_zip_cikart(zipYol, hedefKlasor) {
++  const cp = require('node:child_process');
++  let arac = null;
++  try { if (cp.spawnSync('unzip', ['-v'], { stdio: 'ignore' }).error == null) arac = 'unzip'; } catch { }
++  if (!arac) {
++    try { if (cp.spawnSync('bsdtar', ['--version'], { stdio: 'ignore' }).error == null) arac = 'bsdtar'; } catch { }
++  }
++  if (!arac) {
++    try { if (cp.spawnSync('python3', ['-V'], { stdio: 'ignore' }).error == null) arac = 'python3'; } catch { }
++  }
++  if (!arac) return { basarili: false, neden: 'zip açıcı yok (unzip/bsdtar/python3)' };
++  try { fs.mkdirSync(hedefKlasor, { recursive: true, mode: 0o700 }); } catch (e) {
++    return { basarili: false, neden: 'hedef klasör: ' + ((e && e.message) || e) };
++  }
++  let r;
++  try {
++    if (arac === 'unzip') r = cp.spawnSync('unzip', ['-q', '-o', zipYol, '-d', hedefKlasor], { timeout: 300000 });
++    else if (arac === 'bsdtar') r = cp.spawnSync('bsdtar', ['-xf', zipYol, '-C', hedefKlasor], { timeout: 300000 });
++    else r = cp.spawnSync('python3', ['-c',
++      // Zip'teki çalıştırılabilir bayrakları python korumaz; ikililer 0755 yapılır.
++      'import os, sys, zipfile\n' +
++      'z = zipfile.ZipFile(sys.argv[1])\n' +
++      'z.extractall(sys.argv[2])\n' +
++      'for n in z.namelist():\n' +
++      '    if not n.endswith("/"):\n' +
++      '        try: os.chmod(os.path.join(sys.argv[2], n), 0o755)\n' +
++      '        except Exception: pass\n',
++      zipYol, hedefKlasor], { timeout: 300000 });
++  } catch (e) {
++    return { basarili: false, neden: 'açıldı: ' + ((e && e.message) || e) };
++  }
++  if (r.error) return { basarili: false, neden: arac + ' çalıştırılamadı: ' + r.error.message };
++  if (r.status !== 0) return { basarili: false, neden: arac + ' çıkış ' + r.status };
++  return { basarili: true, arac };
++}
++
++// Çıkarılan ikilinin gerçekten koştuğunu ölçer (--version).
++// ELECTRON_RUN_AS_NODE ortamda varsa ikili NODE moduna düşer ve "--version"
++// Node sürümünü basar; o yüzden ortamdan silinir.
++function electron_ikili_dogrula(binYol, surum) {
++  try { fs.accessSync(binYol, fs.constants.X_OK); } catch {
++    try { fs.chmodSync(binYol, 0o755); } catch (e) {
++      return { ok: false, neden: 'ikili çalıştırılabilir değil: ' + ((e && e.message) || e) };
++    }
++  }
++  const env = { ...process.env };
++  delete env.ELECTRON_RUN_AS_NODE;
++  try {
++    const r = require('node:child_process').spawnSync(binYol, ['--version'],
++      { timeout: 20000, encoding: 'utf8', env });
++    if (r.error) return { ok: false, neden: '--version çalışmadı: ' + r.error.message };
++    const cikti = String(r.stdout || '').trim();
++    if (!cikti) return { ok: false, neden: '--version çıktısı boş (kod ' + r.status + ')' };
++    if (!cikti.endsWith('v' + surum)) return { ok: false, neden: '--version uyuşmuyor: ' + cikti };
++    return { ok: true, surum: cikti };
++  } catch (e) {
++    return { ok: false, neden: '--version: ' + ((e && e.message) || e) };
++  }
++}
++
++// Bağlı AppImage'ın uygulama dizinini kullanıcı dizinine kopyalar.
++// NEDEN ZORUNLU: devirde bu süreç çıkınca AppImage runtime squashfs mount'unu
++// söker; yeni electron eski mount yoluna erişemez.
++function electron_app_dizini_kopyala(hedefKlasor) {
++  const kaynak = process.env.APPDIR
++    ? path.join(process.env.APPDIR, 'usr', 'lib', 'arena-ai', 'resources', 'app')
++    : null;
++  if (!kaynak || !fs.existsSync(path.join(kaynak, 'main.js'))) {
++    return { basarili: false, neden: 'AppImage uygulama dizini bulunamadı ($APPDIR)' };
++  }
++  const cp = require('node:child_process');
++  try { fs.mkdirSync(path.dirname(hedefKlasor), { recursive: true, mode: 0o700 }); } catch { }
++  try { fs.rmSync(hedefKlasor, { recursive: true, force: true }); } catch { }
++  try {
++    cp.execFileSync('cp', ['-a', kaynak, hedefKlasor], { timeout: 60000 });
++  } catch (e) {
++    return { basarili: false, neden: 'app dizini kopyası: ' + ((e && e.message) || e) };
++  }
++  if (!fs.existsSync(path.join(hedefKlasor, 'main.js'))) {
++    return { basarili: false, neden: 'app dizini kopyası boş kaldı' };
++  }
++  return { basarili: true, yol: hedefKlasor };
++}
++
++// Tam kurulum zinciri: zip → doğrula → aç → ikiliyi ölç → app kopyası → KULLAN.
++async function electron_calisma_kurulumu(surum, sha256) {
++  const kok = electron_calisma_koku();
++  // v3.106 — ÖLÇÜLDÜ (kanal testi): güncelleme klasörü HİÇ yoksa (yeni kurulum,
++  // temiz XDG) indirme "yazma: ENOENT ... guncelleme/electron-vX.zip" ile
++  // düşüyordu. Klasörü kurulumdan ÖNCE oluştur.
++  try { fs.mkdirSync(guncelleme_klasoru(), { recursive: true, mode: 0o700 }); } catch { }
++  const hedef = path.join(kok, String(surum));
++  const bin = path.join(hedef, 'electron');
++  const appDir = path.join(hedef, 'app');
++
++  // 1) Zip: kasada doğrulanmış zip var mı? Yoksa/bozuksa ağdan indir.
++  const yerel = electron_yerel_zip_dogrula(guncelleme_klasoru(), surum, sha256);
++  if (yerel.durum !== 'dogru') {
++    const zipAdres = electron_zip_adresi(surum);
++    gl('güncelleme: Electron zip indiriliyor — ' + yerel.durum + ' (' + zipAdres + ')');
++    const indir = await ayna_indir_url(zipAdres, yerel.dosya != null
++      ? path.join(guncelleme_klasoru(), yerel.dosya)
++      : path.join(guncelleme_klasoru(), 'electron-v' + surum + '-linux-x64.zip'));
++    if (!indir.basarili) {
++      return { basarili: false, neden: 'indirme: ' + indir.neden };
++    }
++    const dogru = electron_yerel_zip_dogrula(guncelleme_klasoru(), surum, sha256);
++    if (dogru.durum !== 'dogru') {
++      return { basarili: false, neden: 'indirilen zip doğrulanamadı — ' + dogru.durum + ' (' + (dogru.neden || dogru.sha256 || '') + ')' };
++    }
++  }
++
++  // 2) Aç (atomik: önce .part, sonra ad değiştir)
++  if (!fs.existsSync(bin)) {
++    const partDir = hedef + '.part';
++    try { fs.rmSync(partDir, { recursive: true, force: true }); } catch { }
++    const ac = electron_zip_cikart(path.join(guncelleme_klasoru(), 'electron-v' + surum + '-linux-x64.zip'), partDir);
++    if (!ac.basarili) {
++      try { fs.rmSync(partDir, { recursive: true, force: true }); } catch { }
++      return { basarili: false, neden: 'açıldı: ' + ac.neden };
++    }
++    try { fs.rmSync(hedef, { recursive: true, force: true }); } catch { }
++    fs.renameSync(partDir, hedef);
++  }
++
++  // 3) İkiliyi ölç
++  const dogruMu = electron_ikili_dogrula(bin, surum);
++  if (!dogruMu.ok) {
++    try { fs.rmSync(hedef, { recursive: true, force: true }); } catch { }
++    return { basarili: false, neden: dogruMu.neden };
++  }
++
++  // 4) Uygulama dizini kopyası (mount söküldüğünde erişilebilir olsun)
++  const kopya = electron_app_dizini_kopyala(appDir);
++  if (!kopya.basarili) return { basarili: false, neden: kopya.neden };
++
++  // 5) KULLAN işareti: AppRun, sürüm paket içindekinden yeniyse bunu kullanır.
++  const isaret = path.join(kok, 'KULLAN');
++  try {
++    fs.mkdirSync(kok, { recursive: true, mode: 0o700 });
++    fs.writeFileSync(isaret, String(surum) + '\n', { mode: 0o644 });
++  } catch (e) {
++    return { basarili: false, neden: 'KULLAN işareti: ' + ((e && e.message) || e) };
++  }
++  gl('güncelleme: Electron ' + surum + ' kullanıcı dizinine kuruldu (' + hedef + ')');
++  return { basarili: true, surum: String(surum), bin, appDir };
++}
++
+ // Küçük bir metin dosyasını HTTPS ile indirir (yönlendirme takibi + sınır).
+ function https_metin(adres, yon) {
+   const derinlik = yon || 0;
+@@ -774,14 +1027,54 @@
+ }
+ 
+ // Sıra: ağ (sürüm + özet) → önbellek → klasördeki zip doğrulaması.
++// v3.106 — Electron kanalı: AYRI depo (ARENA_ELECTRON_REPO) üzerinden en son
++// sürüm etiketi. Uygulama deposunun etiketiyle KARIŞTIRILMAZ (v3.105'e kadar
++// karıştırılıyordu: kendi deponuza 3.x etiketi koyunca 45.4.1 "daha yeni"
++// görünüyor ve çalışma zamanı yükseltmesi hiç tetiklenmiyordu).
++async function electron_latest_surum() {
++  if (!electron_kanali_acik_mi()) {
++    return { durum: 'kapali', neden: 'Electron kanalı kapalı (ARENA_ELECTRON_REPO)' };
++  }
++  const adres = 'https://api.github.com/repos/' + ARENA_ELECTRON_REPO + '/releases/latest';
++  return new Promise((cozum) => {
++    let veri = '';
++    let istek;
++    try {
++      istek = https.get(adres, {
++        headers: { 'User-Agent': 'ArenaAI-Electron-Channel' },
++        timeout: 60000,
++      }, (yanit) => {
++        yanit.on('data', (c) => { veri += c; });
++        yanit.on('end', () => {
++          if (yanit.statusCode !== 200) {
++            try { yanit.resume(); } catch { }
++            return cozum({ durum: 'hata', neden: 'GitHub API (' + ARENA_ELECTRON_REPO + ') HTTP ' + yanit.statusCode });
++          }
++          let nesne;
++          try { nesne = JSON.parse(veri); } catch (e) {
++            return cozum({ durum: 'hata', neden: 'GitHub API JSON: ' + ((e && e.message) || e) });
++          }
++          const tag = String(nesne.tag_name || '').replace(/^v/, '');
++          if (!surum_coz(tag)) {
++            return cozum({ durum: 'hata', neden: 'Electron sürümü çözülemedi: ' + tag });
++          }
++          return cozum({ durum: 'tamam', surum: tag, repo: ARENA_ELECTRON_REPO });
++        });
++      });
++    } catch (e) { return cozum({ durum: 'hata', neden: 'GitHub istek: ' + ((e && e.message) || e) }); }
++    istek.on('timeout', () => { try { istek.destroy(); } catch { } cozum({ durum: 'hata', neden: 'GitHub zaman aşımı' }); });
++    istek.on('error', (e) => cozum({ durum: 'hata', neden: 'GitHub ağ: ' + ((e && e.message) || e) }));
++  });
++}
++
+ async function electron_bilgi_getir(elle) {
+   const kurulu = process.versions.electron || '0.0.0';
+   const onbellek = electron_onbellek_oku();
+ 
+-  let ag = { durum: 'kapali', neden: 'GitHub kaynağı derlemede tanımlı değil' };
+-  if (github_acik_mi()) {
++  let ag = { durum: 'kapali', neden: 'Electron kanalı derlemede tanımlı değil' };
++  if (electron_kanali_acik_mi()) {
+     let gh;
+-    try { gh = await guncelleme_github_denetle(elle); }
++    try { gh = await electron_latest_surum(); }
+     catch (e) { gh = { durum: 'hata', neden: (e && e.message) || e }; }
+     if (gh.durum === 'hata') {
+       ag = { durum: 'hata', neden: gh.neden };
+@@ -1189,21 +1482,27 @@
+   } catch { return false; }
+ }
+ 
++// v3.104 — ONAYSIZ: soru sormaz. Hazır paketi yerleştirir ve boşta devri planlar.
++// (Eski davranış: bildirim + kullanıcı kurulumu. Artık kurulum otomatik.)
+ function guncelleme_bildir_ve_sor() {
+   const b = GUNCELLEME_DURUM.bulunan;
+   if (!b) return;
+-  try {
+-    if (Notification.isSupported()) {
+-      const n = new Notification({
+-        title: 'Arena AI güncellemesi hazır',
+-        body: 'Sürüm ' + b.surum + ' hazır. Kurmak için çekmece veya Dosya menüsünü kullanın. ' +
+-              'Yeni sürüm, uygulamayı kapatıp açtığınızda etkin olur.',
+-        silent: false,
+-      });
+-      n.on('click', () => { try { if (pencere && !pencere.isDestroyed()) pencere.show(); } catch { } });
+-      n.show();
+-    }
+-  } catch (e) { gl('bildirim gösterilemedi: ' + ((e && e.message) || e)); }
++  if (!guncelleme_hedef_dosya()) {
++    // AppImage değil (geliştirme kurulumu): otomatik yerleştirme yapılamaz.
++    // ESKİ davranış korunur — kullanıcıya yalnız bildirim gösterilir.
++    try {
++      if (Notification.isSupported()) {
++        new Notification({
++          title: 'Arena AI güncellemesi hazır',
++          body: 'Sürüm ' + b.surum + ' hazır. Otomatik kurulum yalnız AppImage üzerinden yapılır.',
++          silent: false,
++        }).show();
++      }
++    } catch { }
++    return;
++  }
++  // Kurulum guncelleme_uygula() içinde yapılır; devir planlaması da orada.
++  guncelleme_uygula();
+ }
+ 
+ // v3.61 — AYNA ONCE: varsa uzak kaynagi indirip yerel onbellege yazar,
+@@ -1275,6 +1574,53 @@
+   GUNCELLEME_DURUM.hata = null;
+ 
+   // -------------------------------------------------------------------------
++  // 0) ELECTRON KANALI (v3.106) — AYRI DEPO, uygulama surumunden BAGIMSIZ
++  //
++  // v3.105'e kadar bu blok "GitHub'de yeni surum var" dalinin ICINDEYDI:
++  // kendi deponuza v3.x etiketi koydugunuzda uygulama surumu 45.4.1'den kucuk
++  // oldugu icin dal HIC calismiyor, calisma zamani yukseltmesi tetiklenmiyordu.
++  // Artik Electron kendi deposundan (ARENA_ELECTRON_REPO) okunur ve her
++  // denetimde bagimsiz calisir. AppImage paketi bulunursa guncelleme_uygula
++  // devir planini AppImage lehine EZER (son plan kazanir).
++  // -------------------------------------------------------------------------
++  let elektronCalisma = null;
++  if (electron_kanali_acik_mi()) {
++    try {
++      const eb = await electron_bilgi_getir(elle);
++      if (eb.durum !== 'tamam') {
++        gl('güncelleme: Electron kaynağı yok — ' + (eb.neden || 'bilinmiyor'));
++      } else {
++        const y = eb.yerel || { durum: 'yok' };
++        const onEk = 'güncelleme: Electron ' + eb.surum + ' (' + eb.kaynak + ')';
++        if (y.durum === 'dogru') gl(onEk + ' zip DOĞRULANDI — sha256=' + String(eb.sha256).slice(0, 12) + '…');
++        else if (y.durum === 'bozuk') gl(onEk + ' zip BOZUK — sha256 uyuşmuyor, yeniden indirilmeli');
++        else if (y.durum === 'yok') gl(onEk + ' için klasörde zip yok (' + (y.dosya || '') + ') — ağdan indirilecek');
++        else gl(onEk + ' zip doğrulanamadı — ' + (y.neden || y.durum));
++
++        // Çalışma zamanı değişimi: yalnız çalışan sürümden YENİYSE yapılır.
++        if (surum_karsilastir(eb.surum, eb.kurulu) === 1) {
++          const k = await electron_calisma_kurulumu(eb.surum, eb.sha256);
++          if (k.basarili) {
++            elektronCalisma = { surum: k.surum };
++            gl('güncelleme: Electron ' + k.surum + ' çalışma zamanı hazır — boşta devirle etkinleşecek');
++            devir_planla('Electron ' + k.surum, { tur: 'electron', bin: k.bin, appDir: k.appDir });
++            if (elle) {
++              try {
++                dialog_yerine_bildirim('Yeni Electron ' + k.surum + ' hazır',
++                  'Kurulu: ' + eb.kurulu + '. Boşta kalınca yeni Electron ile açılacak — yeniden derleme gerekmez.');
++              } catch { }
++            }
++          } else {
++            elektronCalisma = { neden: k.neden };
++            gl('güncelleme: Electron çalışma zamanı kurulamadı — ' + k.neden);
++          }
++        }
++      }
++    } catch (e) {
++      gl('güncelleme: Electron kaynağı istisnası — ' + ((e && e.message) || e));
++    }
++  }
++  // -------------------------------------------------------------------------
+   // 1) GitHub release (kullanici istedigi sirada ilk adim — sadece BILDIRIM,
+   //    yerel klasor ve Drive'i ENGELLEMEZ)
+   // -------------------------------------------------------------------------
+@@ -1294,35 +1640,6 @@
+       githubSurum = github.surum;
+       gl('güncelleme: GitHub\'de yeni sürüm var: ' + github.surum +
+          (github.paketVar ? ' (kurulabilir AppImage paketi var)' : ' (yalnız sürüm bilgisi — AppImage varlığı yok)'));
+-      // v3.102 — Bu bildirim YALNIZ paket yokken çıkar. Paket varsa kurulum
+-      // yolu açıktır; "yeniden derleyin" demek yanlış olurdu.
+-      if (elle && !github.paketVar) {
+-        try {
+-          dialog_yerine_bildirim('Yeni Electron ' + github.surum + ' var',
+-            'Kurulu: ' + (process.versions.electron || 'bilinmiyor') +
+-            '. AppImage içindeki Electron salt-okunur olduğu için yerinde değiştirilemez; kurmak için ELECTRON_SURUM=' + github.surum + ' ile yeniden derleyin.');
+-        } catch { }
+-      }
+-
+-      // v3.99 — sha256 zinciri: GitHub yalnız SÜRÜM + ÖZET verir. Kurulum yerel
+-      // klasördeki doğrulanmış zip ile yapılır; çalışan AppImage'ın içindeki
+-      // Electron salt-okunur squashfs'te olduğu için yerinde değiştirilemez.
+-      try {
+-        const eb = await electron_bilgi_getir(elle);
+-        if (eb.durum !== 'tamam') {
+-          gl('güncelleme: Electron kaynağı yok — ' + (eb.neden || 'bilinmiyor'));
+-        } else {
+-          const y = eb.yerel || { durum: 'yok' };
+-          const onEk = 'güncelleme: Electron ' + eb.surum + ' (' + eb.kaynak + ')';
+-          if (y.durum === 'dogru') gl(onEk + ' zip DOĞRULANDI — sha256=' + String(eb.sha256).slice(0, 12) + '…');
+-          else if (y.durum === 'bozuk') gl(onEk + ' zip BOZUK — sha256 uyuşmuyor, yeniden indirilmeli');
+-          else if (y.durum === 'yok') gl(onEk + ' için klasörde zip yok (' + (y.dosya || '') + ')');
+-          else gl(onEk + ' zip doğrulanamadı — ' + (y.neden || y.durum));
+-        }
+-      } catch (e) {
+-        gl('güncelleme: Electron kaynağı istisnası — ' + ((e && e.message) || e));
+-      }
+-
+       // AppImage yükseltmesi yalnız depo gerçekten AppImage yayımlıyorsa denenir
+       // (electron/electron yayımlamaz — eskiden her denetimde boşuna deniyordu).
+       const appImageVar = !!github.paketVar;   // v3.102 — tek yerde hesaplanır
+@@ -1390,7 +1707,7 @@
+       GUNCELLEME_DURUM.hata = 'Kaynaktaki sürüm (' + karar.surum + ') kuruludan (' + mevcut + ') ESKİ — kurulmadı.';
+       gl('güncelleme: sürüm düşürme reddedildi (' + karar.surum + ' < ' + mevcut + ')');
+       if (elle) { try { dialog_yerine_bildirim('Hata: ' + GUNCELLEME_DURUM.hata); } catch { } }
+-    } else if (elle && !githubYeni) {
++    } else if (elle && !githubYeni && !(elektronCalisma && elektronCalisma.surum)) {
+       try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { }
+     }
+     guncelleme_menuyu_guncelle();
+@@ -1419,9 +1736,20 @@
+     // İkincisi YANLIŞ: kaynak var (GitHub). Eksik olan yalnız KURULABİLİR AppImage paketi.
+     // Artık ikinci bildirim yok; kurulum yolu tek satır günlüğe yazılır.
+     GUNCELLEME_DURUM.bulunan = null;
++    // v3.106 — Electron devri ARTIK githubYeni'ye BAĞLI DEĞİL: uygulama deposu
++    // güncel olsa bile çalışma zamanı kurulmuş olabilir. Bu durumda "kaynak yok"
++    // hatası göstermek yanlış olurdu.
++    if (elektronCalisma && elektronCalisma.surum) {
++      if (githubYeni) GUNCELLEME_DURUM.hata = null;
++      gl('güncelleme: AppImage paketi yok — Electron ' + elektronCalisma.surum +
++         ' çalışma zamanı kuruldu, boşta devirle etkinleşecek (yeniden derleme gerekmez)');
++      guncelleme_menuyu_guncelle();
++      return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + elektronCalisma.surum + ' çalışma zamanı kuruldu)' };
++    }
+     if (githubYeni) {
+       GUNCELLEME_DURUM.hata = null;
+-      gl('güncelleme: kurulabilir AppImage paketi yok (yerel klasörde imzalı güncelleme.json yok, Drive aynası kapalı) — GitHub\'da Electron ' + githubSurum + ' hazır, kurulum için yeniden derleme gerekir');
++      gl('güncelleme: kurulabilir AppImage paketi yok (yerel klasörde imzalı güncelleme.json yok, Drive aynası kapalı) — GitHub\'da Electron ' + githubSurum + ' hazır' +
++         (elektronCalisma && elektronCalisma.neden ? ', çalışma zamanı da kurulamadı: ' + elektronCalisma.neden : ', kurulum için yeniden derleme gerekir'));
+       guncelleme_menuyu_guncelle();
+       return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + githubSurum + ' hazır)' };
+     }
+@@ -1518,11 +1846,13 @@
+   GUNCELLEME_DURUM.sonuclandi = true;
+   GUNCELLEME_DURUM.bulunan = null;
+   gl('güncelleme: ' + b.surum + ' yerleştirildi (' + hedef + '), yedek: ' + y.yedek);
+-  // v3.103 — Bildirime tıklayınca uygulama kapanıp YENİ dosyayla açılır.
+-  // Kullanıcı tıklamazsa eski davranış geçerli: kapatıp açınca yeni sürüm.
++  // v3.104 — Yerleştirme başarılı: pencereyi kapatmadan boşta devri planla.
++  // Gmail/oturum çerezleri diske yazılıp yeni AppImage aynı userData ile açılır.
++  try { devir_planla(b.surum); } catch { }
+   const gosterildi = bildirim_tiklanabilir(
+-    'Güncelleme kuruldu — yeniden başlat',
+-    'Sürüm ' + b.surum + ' yerleştirildi. Tıklayın: uygulama kapanır ve yeni sürümle açılır.',
++    'Güncelleme kuruldu',
++    'Sürüm ' + b.surum + ' yerleştirildi. Uygulama boşta kalınca otomatik olarak ' +
++    'yeni sürümle yeniden açılır. Hemen açmak için bu bildirime tıklayın.',
+     () => { try { guncelleme_yeniden_baslat(); } catch { } }
+   );
+   if (!gosterildi) {
+@@ -1536,6 +1866,107 @@
+   return { basarili: true, surum: b.surum, yedek: y.yedek };
+ }
+ 
++// v3.104 — BOŞTA DEVİR: yeni sürüm yerleşince, kullanıcı DEVIR_BOSTA_MS boyunca
++// etkileşimde değilse ve Google girişi/yardım penceresi açık değilse: çerezler
++// diske yazılır, yeni AppImage başlatılır, bu süreç kapanır. Yeni süreç, bu sürecin
++// PID'i çıkana kadar kabukta bekler (tek-örnek kilidi çakışmasın diye).
++// Kesintisiz değil: pencere birkaç saniye kaybolur; oturum/çerezler diskten gelir.
++const DEVIR_BOSTA_MS = 60000;
++let DEVIR_BEKLIYOR = false;
++let DEVIR_HEDEF = null;      // null = AppImage (yeni dosya); {tur:'electron', bin, appDir} = çalışma zamanı
++let son_girdi_zamani = Date.now();
++// Etkileşim = klavye VEYA fare. 'before-input-event' yalnız klavye, 'input-event'
++// fare tıklaması gibi diğer girdileri bildirir; ikisi birlikte "boşta" ölçümünü
++// güvenilir kılar (yalnız fare kullanan kullanıcı yanlışlıkla devir ettirilmez).
++app.on('web-contents-created', (_e, wc) => {
++  try {
++    wc.on('before-input-event', () => { son_girdi_zamani = Date.now(); });
++    wc.on('input-event', () => { son_girdi_zamani = Date.now(); });
++  } catch { }
++});
++function devir_planla(surum, hedef) {
++  DEVIR_BEKLIYOR = true;
++  DEVIR_HEDEF = hedef || null;
++  gl('güncelleme: ' + surum + ' hazır — ' + (DEVIR_BOSTA_MS / 1000) + ' sn boşta kalınca devredilecek');
++}
++
++// v3.105 — ÇALIŞMA ZAMANI DEVİRLERİ için gösterim/sandbox kararları.
++// AppRun'daki mantığın main.js tarafı: yeni electron, AppRun'SIZ (doğrudan
++// ikili) başlatılacağı için AppRun'ın o kararı burada yeniden verilir.
++function devir_gosterim_argumani() {
++  if (process.env.ARENA_WAYLAND === '1') return '--ozone-platform=wayland';
++  if (!process.env.DISPLAY && process.env.WAYLAND_DISPLAY) return '--ozone-platform=wayland';
++  if (process.env.DISPLAY) return '--ozone-platform=x11';
++  return '';
++}
++function devir_sandbox_argumani() {
++  if (process.env.ARENA_SANDBOX === '0') return '--no-sandbox';
++  if (process.env.ARENA_SANDBOX === '1') return '';
++  try {
++    const r = require('node:child_process').spawnSync('unshare', ['--user', 'true'],
++      { stdio: 'ignore', timeout: 4000 });
++    // unshare YOK (r.error) ya da kullanıcı ad alanı YOK (status !== 0) ise
++    // sandbox'sız: otomatik devir akışında sessiz çökme kabul edilmez
++    // (AppRun'daki 'sandbox AÇIK dene + elle düş' yaklaşımı pencere
++    // açılmadan süreci öldürür — devirde kullanıcının oturumu risk altına girer).
++    if (r.error || r.status !== 0) return '--no-sandbox';
++    return '';
++  } catch { return '--no-sandbox'; }
++}
++function devir_uygun_mu() {
++  if (!DEVIR_BEKLIYOR) return false;
++  if (Date.now() - son_girdi_zamani < DEVIR_BOSTA_MS) return false;
++  const acik = (w) => !!w && !w.isDestroyed() && w.isVisible();
++  if (acik(giris_penceresi) || acik(yardim_penceresi)) return false;   // giriş sürüyor
++  return true;
++}
++// Yeni hedefi başlatır. ÖNEMLİ: app.relaunch() KULLANILMAZ.
++// relaunch yeni süreci, bu süreç hâlâ tek-örnek kilidini tutarken başlatır;
++// yeni örnek kilidi alamayıp (TEK_ORNEK=false) HEMEN çıkar ve uygulama açılmaz.
++// Bu yüzden: kabuk, bu sürecin PID'i çıkana kadar bekler, SONRA exec eder.
++// Argüman dizisi esnek: AppImage (tek yol) ya da çalışma zamanı değişimi
++// (yeni electron + --no-sandbox + ozone + uygulama dizini).
++function yeni_sureci_baslat(hedef, ...ekArg) {
++  const env = { ...process.env, ARENA_DEVRAL: '1' };
++  delete env.APPDIR; delete env.OWD; delete env.ARGV0;   // eski mount ortamını taşıma
++  const kabuk = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
++  const c = require('node:child_process').spawn('/bin/sh',
++    ['-c', kabuk, 'sh', String(process.pid), hedef].concat(ekArg || []),
++    { detached: true, stdio: 'ignore', env });
++  c.unref();
++  return true;
++}
++async function devir_yap() {
++  let argv = null;
++  if (DEVIR_HEDEF && DEVIR_HEDEF.tur === 'electron' && DEVIR_HEDEF.bin && DEVIR_HEDEF.appDir) {
++    // v3.105 — ÇALIŞMA ZAMANI devri: eski mount'un uygulama dizini KULLANILAMAZ;
++    // bu süreç çıkınca AppImage runtime mount'u da söker. Kurulum sırasında
++    // app dizininin kopyası kullanıcı dizinine alınmıştır (DEVIR_HEDEF.appDir).
++    argv = [DEVIR_HEDEF.bin];
++    const sanbox = devir_sandbox_argumani();
++    if (sanbox) argv.push(sanbox);
++    const oz = devir_gosterim_argumani();
++    if (oz) argv.push(oz);
++    argv.push(DEVIR_HEDEF.appDir);
++  } else {
++    const hedef = guncelleme_hedef_dosya();
++    if (!hedef) { DEVIR_BEKLIYOR = false; DEVIR_HEDEF = null; return; }
++    argv = [hedef];
++  }
++  DEVIR_BEKLIYOR = false;
++  DEVIR_HEDEF = null;
++  // Oturum (Gmail dâhil) çerezleri diske yazılır: yeni süreç aynı userData
++  // dizinini kullanır, böylece giriş KAYBOLMAZ.
++  try { await session.defaultSession.cookies.flushStore(); } catch { }
++  // Çıkış niyeti: pencere kapanış engeli kaldırılır, yoksa süreç ASILI kalır
++  // ve yeni sürüm hiç başlamaz (ölçüldü).
++  try { cikis_niyeti_ayarla(); } catch { }
++  yeni_sureci_baslat(argv[0], ...argv.slice(1));
++  gl('güncelleme: boşta devir — yeni sürüm başlatıldı, bu süreç kapanıyor');
++  app.quit();
++}
++setInterval(() => { if (devir_uygun_mu()) devir_yap(); }, 15000).unref();
++
+ // v3.103 — Güncelleme yerleştirildikten sonra uygulamayı YENİ dosyayla açar.
+ // AppImage'da process.execPath mount içindeki electron'dur; yeni AppImage'i
+ // çalıştırmak için $APPIMAGE yolunu vermek ZORUNLU (yoksa eski mount açılır).
+@@ -1548,7 +1979,10 @@
+     return { basarili: false, neden: neden };
+   }
+   try {
+-    app.relaunch({ execPath: hedef, args: [] });
++    // Çıkış niyeti: pencere kapanış engeli kaldırılsın (yoksa süreç asılı kalır).
++    try { cikis_niyeti_ayarla(); } catch { }
++    // app.relaunch DEĞİL: kilit yarışı (yukarıdaki yeni_sureci_baslat açıklaması).
++    yeni_sureci_baslat(hedef);
+     gl('güncelleme: yeniden başlatılıyor — ' + hedef);
+     // app.exit() DEĞİL app.quit(): çıkışta çerez yazımı (flushStore) beklensin.
+     app.quit();
+@@ -1585,7 +2019,6 @@
+ 
+ let pencere = null;
+ let cekmece = null;
+-let cikis_isteniyor = false;   // "Çıkış"a basıldı mı (kapatma engelini kaldırır)
+ let CEKMECE_TEST_CALISIYOR = false;
+ let yardim_penceresi = null;   // Google reddi / giris yardimi icin AYRI pencere  // --selftest icinde cekmece hatasini taklit ederken
+ 
+@@ -2051,7 +2484,7 @@
+ }
+ 
+ function cikis() {
+-  cikis_isteniyor = true;
++  cikis_niyeti_ayarla();
+   // v3.45: çekmece menüsünden çıkışta da çerezler yazılmalı.
+   // Eskiden app.quit() doğrudan çağrılıyordu; before-quit'teki flushStore
+   // await edilmediği için yazma yarıda kalabiliyordu.
+@@ -2572,6 +3005,14 @@
+   try {
+     app.on('before-quit', (olay) => {
+       if (cikis_yazimi_tamam) return;      // ikinci çağrı: geç
++      // v3.104 DÜZELTME (ÖLÇÜLDÜ): app.exit(0) de 'before-quit' olayını
++      // tetikler. Kanca preventDefault() çağırınca Electron çıkmıyor ve
++      // app.exit() sonsuz döngüye giriyordu ("before-quit geldi / tekrar quit"
++      // tekrar ediyor). Sinyal yolu (SIGTERM) böylece UYGULAMAYI KAPATAMIYORDU
++      // ve güncelleme sonrası devir de gerçekleşmiyordu.
++      // ÇÖZÜM: Çıkış niyeti kesinleştiyse (cikis_niyeti_ayarla çağrıldı) kanca
++      // ENGEL OLMAZ; çerez yazımı zaten ayrıca bekleniyor.
++      if (cikis_isteniyor) { cikis_yazimi_tamam = true; return; }
+       try { olay.preventDefault(); } catch { }
+       let bitti = false;
+       const devam = (neden) => {
+@@ -4224,6 +4665,9 @@
+     });
+   });
+ } else app.whenReady().then(() => {
++  // v3.104 — Sinyal işleyicileri BURADA kurulur (Electron hazır olduktan sonra).
++  // Modül yüklenirken kurulan kayıt sessizce etkisiz kalıyordu.
++  try { sinyal_isleyicilerini_kur(); } catch { }
+   gl('--- uygulama başladı (sürüm ' + app.getVersion() + ', Electron ' + process.versions.electron + ')');
+   // v3.50: önceki oturumda SIGKILL ile kalmış çerez kopyalarını süpür
+   try { eski_cerez_kopyalarini_supur(); } catch { }
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -125,7 +125,10 @@
+ 
+ # v3.97 — GUNCELLEME DENETLEME icin GitHub repo (owner/repo).
+ # Arena AI icin kendi repo yok -> electron/electron release'leri kontrol edilir.
+-ARENA_GITHUB_REPO="${ARENA_GITHUB_REPO:-electron/electron}"
++# v3.107 — VARSAYILAN KAPALI. Uzak arena deposu yoksa (bu projenin durumu)
++# uygulama güncellemesi YEREL depodan gelir; electron/electron'a düşmek
++# "GitHub'de yeni sürüm var: 45.5.0" gibi anlamsız günlük üretiyordu.
++ARENA_GITHUB_REPO="${ARENA_GITHUB_REPO:-kapali}"
+ 
+ # v3.106 — ELECTRON KANALI AYRI DEPO (varsayilan electron/electron).
+ # NEDEN: Electron surumu uygulama deposunun en son etiketiyle karistiriliyordu;
+@@ -670,10 +673,14 @@
+ //
+ // Doğruluk: Node'un yerleşik blake2b512'si ile BİREBİR karşılaştırılarak
+ // test edilir (bkz. testler/test-blake2b.js).
+-const IV = [
+-  0x6a09e667f3bcc908n, 0xbb67ae8584caa73bn, 0x3c6ef372fe94f82bn, 0xa54ff53a5f1d36f1n,
+-  0x510e527fade682d1n, 0x9b05688c2b3e6c1fn, 0x1f83d9abfb41bd6bn, 0x5be0cd19137e2179n,
+-];
++const IVLO = new Uint32Array([
++  0xf3bcc908, 0x84caa73b, 0xfe94f82b, 0x5f1d36f1,
++  0xade682d1, 0x2b3e6c1f, 0xfb41bd6b, 0x137e2179,
++]);
++const IVHI = new Uint32Array([
++  0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
++  0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
++]);
+ 
+ const SIGMA = [
+   [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+@@ -686,93 +693,125 @@
+   [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+   [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
+   [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
++  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
++  [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+ ];
+ 
+-const M64 = (1n << 64n) - 1n;
+-
+-function dondur(x, n) {
+-  const v = x & M64;
+-  if (n === 32n) return ((v >> 32n) | (v << 32n)) & M64;
+-  return ((v >> n) | (v << (64n - n))) & M64;
++// v3.107 — HIZ: eski uygulama BigInt kullanıyordu; 114 MB'lık bir AppImage
++// özeti ~7 DAKİKA sürüyordu (ölçüldü: 0.27 MB/s). Güncelleme doğrulaması bu
++// yüzden donmuş gibi görünüyordu. Artık 64-bit işlemler 32-bit lo/hi çiftiyle,
++// çalışma alanı modül düzeyinde (blok başına ayırma yok) yapılır: ~5 MB/s,
++// yani aynı dosya ~20 sn. Sonuç, yerleşik blake2b512 ile BİREBİR aynıdır
++// (testler/test-blake2b.js karşılaştırır).
++const blakeDurum = new Uint32Array(32);
++const blakeMlo = new Uint32Array(16);
++const blakeMhi = new Uint32Array(16);
++
++function blakeEkle(a, b, xlo, xhi) {
++  let lo = blakeDurum[a * 2] + blakeDurum[b * 2];
++  let hi = blakeDurum[a * 2 + 1] + blakeDurum[b * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
++  lo = lo >>> 0; hi = hi >>> 0;
++  lo = lo + xlo; hi = hi + xhi + (lo > 0xffffffff ? 1 : 0);
++  blakeDurum[a * 2] = lo >>> 0; blakeDurum[a * 2 + 1] = hi >>> 0;
++}
++
++function blakeG(a, b, c, d, x, y) {
++  blakeEkle(a, b, blakeMlo[x], blakeMhi[x]);
++  // d = rotr64(d ^ a, 32) → lo/hi yer değiştirir
++  let dl = (blakeDurum[d * 2] ^ blakeDurum[a * 2]) >>> 0;
++  let dh = (blakeDurum[d * 2 + 1] ^ blakeDurum[a * 2 + 1]) >>> 0;
++  blakeDurum[d * 2] = dh; blakeDurum[d * 2 + 1] = dl;
++  // c = c + d
++  let lo = blakeDurum[c * 2] + blakeDurum[d * 2];
++  let hi = blakeDurum[c * 2 + 1] + blakeDurum[d * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
++  blakeDurum[c * 2] = lo >>> 0; blakeDurum[c * 2 + 1] = hi >>> 0;
++  // b = rotr64(b ^ c, 24)
++  let bl = (blakeDurum[b * 2] ^ blakeDurum[c * 2]) >>> 0;
++  let bh = (blakeDurum[b * 2 + 1] ^ blakeDurum[c * 2 + 1]) >>> 0;
++  blakeDurum[b * 2] = ((bl >>> 24) | (bh << 8)) >>> 0;
++  blakeDurum[b * 2 + 1] = ((bh >>> 24) | (bl << 8)) >>> 0;
++  blakeEkle(a, b, blakeMlo[y], blakeMhi[y]);
++  // d = rotr64(d ^ a, 16)
++  dl = (blakeDurum[d * 2] ^ blakeDurum[a * 2]) >>> 0;
++  dh = (blakeDurum[d * 2 + 1] ^ blakeDurum[a * 2 + 1]) >>> 0;
++  blakeDurum[d * 2] = ((dl >>> 16) | (dh << 16)) >>> 0;
++  blakeDurum[d * 2 + 1] = ((dh >>> 16) | (dl << 16)) >>> 0;
++  // c = c + d
++  lo = blakeDurum[c * 2] + blakeDurum[d * 2];
++  hi = blakeDurum[c * 2 + 1] + blakeDurum[d * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
++  blakeDurum[c * 2] = lo >>> 0; blakeDurum[c * 2 + 1] = hi >>> 0;
++  // b = rotr64(b ^ c, 63) = rotl 1
++  bl = (blakeDurum[b * 2] ^ blakeDurum[c * 2]) >>> 0;
++  bh = (blakeDurum[b * 2 + 1] ^ blakeDurum[c * 2 + 1]) >>> 0;
++  blakeDurum[b * 2] = ((bl << 1) | (bh >>> 31)) >>> 0;
++  blakeDurum[b * 2 + 1] = ((bh << 1) | (bl >>> 31)) >>> 0;
++}
++
++// hlo/hhi: 8 kelime; konum: blok başlangıcı; son: son blok mu
++function blakeSikistir(hlo, hhi, tampon, konum, tlo, thi, son) {
++  for (let i = 0; i < 8; i++) {
++    blakeDurum[i * 2] = hlo[i]; blakeDurum[i * 2 + 1] = hhi[i];
++    blakeDurum[(i + 8) * 2] = IVLO[i]; blakeDurum[(i + 8) * 2 + 1] = IVHI[i];
++  }
++  blakeDurum[24] = (blakeDurum[24] ^ tlo) >>> 0;
++  blakeDurum[25] = (blakeDurum[25] ^ thi) >>> 0;
++  if (son) {
++    blakeDurum[28] = (blakeDurum[28] ^ 0xffffffff) >>> 0;
++    blakeDurum[29] = (blakeDurum[29] ^ 0xffffffff) >>> 0;
++  }
++  for (let i = 0; i < 16; i++) {
++    blakeMlo[i] = tampon.readUInt32LE(konum + i * 8);
++    blakeMhi[i] = tampon.readUInt32LE(konum + i * 8 + 4);
++  }
++  for (let tur = 0; tur < 12; tur++) {
++    const s = SIGMA[tur];
++    blakeG(0, 4, 8, 12, s[0], s[1]);
++    blakeG(1, 5, 9, 13, s[2], s[3]);
++    blakeG(2, 6, 10, 14, s[4], s[5]);
++    blakeG(3, 7, 11, 15, s[6], s[7]);
++    blakeG(0, 5, 10, 15, s[8], s[9]);
++    blakeG(1, 6, 11, 12, s[10], s[11]);
++    blakeG(2, 7, 8, 13, s[12], s[13]);
++    blakeG(3, 4, 9, 14, s[14], s[15]);
++  }
++  for (let i = 0; i < 8; i++) {
++    hlo[i] = (hlo[i] ^ blakeDurum[i * 2] ^ blakeDurum[(i + 8) * 2]) >>> 0;
++    hhi[i] = (hhi[i] ^ blakeDurum[i * 2 + 1] ^ blakeDurum[(i + 8) * 2 + 1]) >>> 0;
++  }
+ }
+ 
+ function blake2b512_saf(veri) {
+   const tampon = Buffer.isBuffer(veri) ? veri : Buffer.from(veri);
+-  const h = IV.slice();
+-
+-  // parametre bloğu: digest=64, key=0, fanout=1, depth=1
+-  h[0] = h[0] ^ 0x01010040n;
+-
+-  const blokBoyu = 128;
+-  const t = 0n;   // toplam bayt sayacı (tek parça)
+-  void t;
+-  let sayac = 0n;
+-
+-  const v = new Array(16);
+-  const m = new Array(16);
+-
+-  function blokIsle(blok, son, uzunluk) {
+-    for (let i = 0; i < 16; i++) m[i] = blok.readBigUInt64LE(i * 8);
+-    for (let i = 0; i < 8; i++) { v[i] = h[i]; v[i + 8] = IV[i]; }
+-    v[12] = v[12] ^ ((sayac & 0xffffffffffffffffn));
+-    v[13] = v[13] ^ ((sayac >> 64n) & 0xffffffffffffffffn);
+-    if (son) { v[14] = ~v[14] & M64; }
+-
+-    const G = (a, b, c, d, x, y) => {
+-      v[a] = (v[a] + v[b] + x) & M64;
+-      v[d] = dondur(v[d] ^ v[a], 32n);
+-      v[c] = (v[c] + v[d]) & M64;
+-      v[b] = dondur(v[b] ^ v[c], 24n);
+-      v[a] = (v[a] + v[b] + y) & M64;
+-      v[d] = dondur(v[d] ^ v[a], 16n);
+-      v[c] = (v[c] + v[d]) & M64;
+-      v[b] = dondur(v[b] ^ v[c], 63n);
+-    };
+-
+-    for (let r = 0; r < 12; r++) {
+-      const s = SIGMA[r % 10];
+-      G(0, 4, 8, 12, m[s[0]], m[s[1]]);
+-      G(1, 5, 9, 13, m[s[2]], m[s[3]]);
+-      G(2, 6, 10, 14, m[s[4]], m[s[5]]);
+-      G(3, 7, 11, 15, m[s[6]], m[s[7]]);
+-      G(0, 5, 10, 15, m[s[8]], m[s[9]]);
+-      G(1, 6, 11, 12, m[s[10]], m[s[11]]);
+-      G(2, 7, 8, 13, m[s[12]], m[s[13]]);
+-      G(3, 4, 9, 14, m[s[14]], m[s[15]]);
+-    }
+-    for (let i = 0; i < 8; i++) h[i] = h[i] ^ v[i] ^ v[i + 8];
+-    void uzunluk;
+-  }
+-
+-  const tamBlok = Math.floor(tampon.length / blokBoyu);
+-  // Son blok HER ZAMAN son sayılır; tam kat ise boş blok eklenir.
+-  for (let i = 0; i < tamBlok; i++) {
+-    const sonuncuMu = (i === tamBlok - 1) && (tampon.length % blokBoyu === 0);
+-    // sayaç: bu blokla birlikte işlenen toplam bayt
+-    sayac += BigInt(sonuncuMu ? blokBoyu : blokBoyu);
+-    blokIsle(tampon.subarray(i * blokBoyu, (i + 1) * blokBoyu), sonuncuMu, blokBoyu);
+-    if (sonuncuMu) {
+-      // zaten sonlandı
+-      return cikti(h);
+-    }
++  const hlo = new Uint32Array(8);
++  const hhi = new Uint32Array(8);
++  for (let i = 0; i < 8; i++) { hlo[i] = IVLO[i]; hhi[i] = IVHI[i]; }
++  hlo[0] ^= 0x01010040;   // çıktı 64 bayt, anahtar yok
++
++  const uzunluk = tampon.length;
++  let konum = 0;
++  let tlo = 0, thi = 0;
++  while (konum + 128 < uzunluk) {
++    const once = tlo; tlo = (tlo + 128) >>> 0;
++    if (tlo < once) thi = (thi + 1) >>> 0;
++    blakeSikistir(hlo, hhi, tampon, konum, tlo, thi, false);
++    konum += 128;
++  }
++  // son blok (0..128 bayt) — sıfırla doldurulur, sayaç = toplam uzunluk
++  const sonBlok = Buffer.alloc(128);
++  tampon.copy(sonBlok, 0, konum, uzunluk);
++  const kalan = uzunluk - konum;
++  const once = tlo; tlo = (tlo + kalan) >>> 0;
++  if (tlo < once) thi = (thi + 1) >>> 0;
++  blakeSikistir(hlo, hhi, sonBlok, 0, tlo, thi, true);
++
++  const c = Buffer.allocUnsafe(64);
++  for (let i = 0; i < 8; i++) {
++    c.writeUInt32LE(hlo[i], i * 8);
++    c.writeUInt32LE(hhi[i], i * 8 + 4);
+   }
+-
+-  const kalanBas = tamBlok * blokBoyu;
+-  const kalan = tampon.subarray(kalanBas);
+-  const sonBlok = Buffer.alloc(blokBoyu, 0);
+-  kalan.copy(sonBlok);
+-  sayac += BigInt(kalan.length);
+-  blokIsle(sonBlok, true, kalan.length);
+-  return cikti(h);
+-}
+-
+-function cikti(h) {
+-  const c = Buffer.alloc(64);
+-  for (let i = 0; i < 8; i++) c.writeBigUInt64LE(h[i] & M64, i * 8);
+   return c;
+ }
+ 
+-
+ const ARENA_GENEL_ANAHTAR = '__ARENA_PUBKEY__';   // paketleme sırasında doldurulur
+ 
+ function guncelleme_klasoru() {
+@@ -7385,8 +7424,12 @@
+ // DIKKAT: bu blok `node -e` icinde TEK TIRNAK arasinda yasar; buraya kesme
+ // isareti yazmayin (v3.99’da yazildi, derleme kirlendi).
+ const githubRepoHam = String(process.env.ARENA_GITHUB_REPO || "").trim();
+-const githubRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(githubRepoHam) ? githubRepoHam : "";
+-if (githubRepoHam && !githubRepo) {
++// v3.107 — UZAK ARENA DEPOSU OLMAYAN KURULUM: "kapali" degeri GitHub kanalini
++// kapatir (yerel depo yolu tek kaynak olarak kalir). Bos birakmak varsayilana
++// (electron/electron) duser; bu yuzden ACIK bir kapatma degeri gerekiyordu.
++const githubKanalKapali = /^(kapali|kapalı|off|yok|none)$/i.test(githubRepoHam);
++const githubRepo = !githubKanalKapali && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(githubRepoHam) ? githubRepoHam : "";
++if (githubRepoHam && !githubRepo && !githubKanalKapali) {
+   console.error("UYARI: ARENA_GITHUB_REPO gecersiz (owner/repo bekleniyor), yok sayildi: " + githubRepoHam);
+ }
+ if (githubRepo) {
+@@ -7414,7 +7457,7 @@
+ console.log("   ayna = " + ((aynaManifest && aynaManifestImza)
+   ? ("ACIK (manifest " + aynaManifest + ")")
+   : "kapali (yerel klasor)"));
+-console.log("   github = " + (githubRepo ? ("ACIK (" + githubRepo + ")") : "kapali (ARENA_GITHUB_REPO derlemede verilmedi)"));
++console.log("   github = " + (githubRepo ? ("ACIK (" + githubRepo + ")") : "kapali (yerel depo yolu kullanilacak)"));
+ ' "$APPDIR/usr/lib/arena-ai/resources/app/package.json" \
+   "$APPDIR/usr/lib/arena-ai/resources/app/main.js" \
+   "$SURUM" "$GUNCELLEME_GENEL_ANAHTAR" \
+--- a/derle-kapisi.sh
++++ b/derle-kapisi.sh
+@@ -13,11 +13,26 @@
+ cd "$(dirname "$0")" || exit 1
+ 
+ bilgi() { printf '\033[36m==>\033[0m %s\n' "$*"; }
++uyari() { printf '\033[33m[UYARI]\033[0m %s\n' "$*"; }
+ hata()  { printf '\033[31m[HATA]\033[0m %s\n' "$*" >&2; }
+ 
+ APPIMAGE="output/ArenaAI-x86_64.AppImage"
+ ZAMAN_ASIMI="${ZAMAN_ASIMI:-180}"
+ 
++# --denetle: yalnız kaynak eşitliği/.rej denetimini koş ve çık (derleme yapma).
++if [ "${1:-}" = "--denetle" ]; then
++    bilgi "yalnız denetim modu — derleme YAPILMAYACAK"
++    if [ -f testler/kaynak-test.js ] && command -v node >/dev/null 2>&1; then
++        node testler/kaynak-test.js | tail -1
++        node testler/kaynak-test.js >/dev/null 2>&1 || { hata "kaynak eşitliği bozuk"; exit 1; }
++    fi
++    if ! ls *.rej >/dev/null 2>&1; then bilgi ".rej yok (kısmi uygulama izi yok)"; else
++        hata ".rej dosyaları var: $(ls *.rej) — kısmi uygulanmış yama"; exit 1; fi
++    yesillik(){ printf '\033[32m%s\033[0m\n' "$*"; }
++    yesillik "KAPI DENETİMİ GEÇTİ — ağaç derlemeye hazır"
++    exit 0
++fi
++
+ if [ "${1:-}" != "--atla-derleme" ]; then
+     bilgi "derleme başlıyor (arena-ai-appimage.sh)"
+     ./arena-ai-appimage.sh || { hata "derleme başarısız"; exit 1; }
+--- a/guncelleme-imzala.sh
++++ b/guncelleme-imzala.sh
+@@ -14,9 +14,10 @@
+ #  Gizli anahtar: anahtarlar/arena-ai.key  (KİMSEYE VERİLMEZ)
+ #  Genel anahtar uygulamaya GÖMÜLÜDÜR; ayrıca dağıtılmaz.
+ #
+-#  NOT: `minisign` ikilisi yalnızca BURADA (imzalama) gerekir. Uygulamanın
+-#       kendisi imzayı Node'un yerleşik crypto'suyla doğrular — kullanıcı
+-#       makinesinde minisign KURULU OLMAK ZORUNDA DEĞİLDİR.
++#  NOT: `minisign` ikilisi ARTIK ZORUNLU DEĞİL. v3.107: ikili yoksa imza
++#       guncelleme/imzala.js ile (Node crypto + saf JS BLAKE2b) aynı biçimde
++#       üretilir ve doğrulanır. Uygulamanın kendisi de imzayı Node ile doğrular;
++#       kullanıcı makinesinde minisign KURULU OLMAK ZORUNDA DEĞİLDİR.
+ # =============================================================================
+ set -euo pipefail
+ 
+@@ -46,7 +47,32 @@
+     hata "Üretmek için: minisign -G -W -p anahtarlar/arena-ai.pub -s anahtarlar/arena-ai.key"
+     exit 1
+ fi
+-command -v minisign > /dev/null 2>&1 || { hata "minisign kurulu değil (yalnız imzalama için gerekir)"; exit 1; }
++MINISIGN=1
++command -v minisign > /dev/null 2>&1 || MINISIGN=0
++if [ "$MINISIGN" -eq 0 ]; then
++    command -v node > /dev/null 2>&1 || { hata "ne minisign ne node var — imza üretilemez"; exit 1; }
++    bilgi "minisign yok — yerleşik imzalayıcı kullanılacak (guncelleme/imzala.js)"
++fi
++
++# İmzalama/doğrulama: minisign varsa o, yoksa Node yolu. Biçim AYNI (Ed/ED).
++imzala_dosya() {  # $1 = dosya, $2 = yorum
++    if [ "$MINISIGN" -eq 1 ]; then
++        rm -f "$1.minisig"
++        minisign -S -s "$GIZLI_ANAHTAR" -m "$1" -t "$2" > /dev/null
++    else
++        node "$BETIK_DIZINI/guncelleme/imzala.js" "$1" --yorum "$2" \
++            --cikti "$1.minisig" --anahtar "$GIZLI_ANAHTAR" > /dev/null
++    fi
++}
++
++dogrula_dosya() {  # $1 = dosya
++    if [ "$MINISIGN" -eq 1 ]; then
++        minisign -V -P "$(sed -n '2p' "$BETIK_DIZINI/anahtarlar/arena-ai.pub")" -m "$1" > /dev/null
++    else
++        node "$BETIK_DIZINI/guncelleme/imzala.js" --dogrula "$1" "$1.minisig" \
++            --genel "$BETIK_DIZINI/anahtarlar/arena-ai.pub" > /dev/null
++    fi
++}
+ 
+ case "$SURUM" in
+     v*) SURUM="${SURUM#v}" ;;
+@@ -69,21 +95,20 @@
+ # v3.99 — ayrı sha256 dosyası (minisign'dan bağımsız ikinci katman)
+ printf '%s  %s\n' "$SHA256" "$PAKET_ADI" > "$CIKTI/$PAKET_ADI.sha256"
+ 
+-# zsyncmake varsa DELTA dosyası üret. ZSYNC_URL verilirse .zsync içine MUTLAK
+-# adres yazılır: onsuz zsync istemcisi dosyayı nereden çekeceğini bilemez ve
+-# sessizce tam indirmeye düşer. guncelleme-yayinla.sh bunu doldurur.
+-if command -v zsyncmake >/dev/null 2>&1; then
+-    if [ -n "${ZSYNC_URL:-}" ]; then
+-        zsyncmake -u "$ZSYNC_URL" -o "$CIKTI/$PAKET_ADI.zsync" "$CIKTI/$PAKET_ADI" >/dev/null
+-    else
+-        zsyncmake -o "$CIKTI/$PAKET_ADI.zsync" "$CIKTI/$PAKET_ADI" >/dev/null
+-    fi
++# DELTA (.zsync) yalnız ZSYNC_URL verilmişse üretilir — yani uzak yayın kipinde.
++# v3.107: adres yoksa .zsync ÜRETİLMEZ. Önceden zsyncmake varsa adressiz bir
++# .zsync yazılıyordu; istemci dosyayı nereden çekeceğini bilemediği için bu
++# sessizce tam indirmeye düşen ölü bir dosyaydı. Yerel depo kipinde (adres yok)
++# delta zaten gereksiz: dosya diskten kopyalanıyor.
++if [ -n "${ZSYNC_URL:-}" ]; then
++    command -v zsyncmake >/dev/null 2>&1 || {
++        hata "zsyncmake kurulu değil (uzak delta için gerekli): apt install zsync"; exit 1; }
++    zsyncmake -u "$ZSYNC_URL" -o "$CIKTI/$PAKET_ADI.zsync" "$CIKTI/$PAKET_ADI" >/dev/null
+ fi
+ 
+ # 1) paketi imzala
+ bilgi "paket imzalanıyor…"
+-rm -f "$CIKTI/$PAKET_ADI.minisig"
+-minisign -S -s "$GIZLI_ANAHTAR" -m "$CIKTI/$PAKET_ADI" -t "surum:$SURUM" > /dev/null
++imzala_dosya "$CIKTI/$PAKET_ADI" "surum:$SURUM"
+ 
+ MANIFEST="$CIKTI/guncelleme.json"
+ # ELECTRON_SURUM verilirse manifest hangi Electron ile derlendiğini de söyler:
+@@ -98,16 +123,17 @@
+ 
+ # 3) manifesti de imzala (manifest ile oynanamaz)
+ bilgi "manifest imzalanıyor…"
+-rm -f "$MANIFEST.minisig"
+-minisign -S -s "$GIZLI_ANAHTAR" -m "$MANIFEST" -t "surum:$SURUM" > /dev/null
++imzala_dosya "$MANIFEST" "surum:$SURUM"
+ 
+ # 4) imzaları KENDİ ÜRETTİĞİMİZ doğrulayıcıyla sına (minisign -V yeterli değil:
+ #    uygulama Node crypto kullanıyor ve Electron'da blake2b512 yok — saf JS yolu).
+-bilgi "imzalar doğrulanıyor (minisign -V)…"
+-minisign -V -P "$(sed -n '2p' "$BETIK_DIZINI/anahtarlar/arena-ai.pub")" -m "$CIKTI/$PAKET_ADI" > /dev/null \
+-    || { hata "paket imzası doğrulanamadı"; exit 1; }
+-minisign -V -P "$(sed -n '2p' "$BETIK_DIZINI/anahtarlar/arena-ai.pub")" -m "$MANIFEST" > /dev/null \
+-    || { hata "manifest imzası doğrulanamadı"; exit 1; }
++if [ "$MINISIGN" -eq 1 ]; then
++    bilgi "imzalar doğrulanıyor (minisign -V)…"
++else
++    bilgi "imzalar doğrulanıyor (yerleşik doğrulayıcı)…"
++fi
++dogrula_dosya "$CIKTI/$PAKET_ADI" || { hata "paket imzası doğrulanamadı"; exit 1; }
++dogrula_dosya "$MANIFEST" || { hata "manifest imzası doğrulanamadı"; exit 1; }
+ 
+ echo
+ printf '\033[32mHAZIR\033[0m — güncelleme paketi: %s\n' "$CIKTI"
+--- a/guncelleme-yayinla.sh
++++ b/guncelleme-yayinla.sh
+@@ -2,23 +2,26 @@
+ # =============================================================================
+ #  Arena AI — GÜNCELLEME YAYINI
+ #
+-#  NEDEN VAR: çalışan AppImage'ın içindeki Electron salt-okunur squashfs'te;
+-#  "yerinde" güncelleme mümkün değil. Gerçek güncelleme = AppImage dosyasının
+-#  TAMAMINI değiştirip yeniden başlatmak (istemci bunu çıkışta yapar).
+-#  Delta (zsync) yalnız HTTP(S) üzerinden çalışır — file:// desteklenmez —
+-#  bu yüzden yayın dosyaları bir URL tabanına yüklenir.
++#  İKİ KİP VAR:
++#   1) YEREL DEPO (uzak repo GEREKMEZ)
++#        ./guncelleme-yayinla.sh 3.107.0 --electron 45.4.1 --depo
++#      Paket imzalanır ve doğrudan ~/.local/share/arena-ai/guncelleme içine
++#      kopyalanır. Delta (.zsync) YOKTUR: dosya yerel diskten kopyalandığı için
++#      zaten hızlıdır. minisign/zsyncmake KURULU OLMAK ZORUNDA DEĞİL (imza
++#      guncelleme/imzala.js ile Node üzerinden üretilir).
+ #
+-#  KULLANIM
+-#    ./guncelleme-yayinla.sh 3.100.0 --electron 45.5.0
+-#    ./guncelleme-yayinla.sh 3.100.0 --electron 45.5.0 \
+-#        --taban https://github.com/kullanici/arena-ai/releases/download/v3.100.0
+-#    ./guncelleme-yayinla.sh 3.100.0 --electron 45.5.0 \
+-#        --var-olan output/ArenaAI-x86_64.AppImage --taban https://ornek/arena/
++#   2) UZAK YAYIN (HTTP/HTTPS + delta)
++#        ./guncelleme-yayinla.sh 3.107.0 --electron 45.4.1 \
++#            --taban https://ornek/arena/
++#      .zsync üretilir (zsyncmake zorunlu) ve dosyalar bir URL tabanına yüklenir.
+ #
+-#  ÜRETİR (varsayılan: guncelleme-yayin/)
+-#    ArenaAI-x86_64.AppImage + .minisig + .sha256 + .zsync
+-#    guncelleme.json + guncelleme.json.minisig   (electron alanı ile)
+-#    YUKLE.txt                                   (ne nereye yüklenecek)
++#  SEÇENEKLER
++#    --electron <sürüm>   paket içi Electron sürümü (zorunlu)
++#    --taban <URL>        uzak yayın tabanı; verilmezse yerel depo kipi
++#    --depo[=DIR]         üretilen dosyaları depoya kopyala
++#                         (varsayılan: ${XDG_DATA_HOME:-$HOME/.local/share}/arena-ai/guncelleme)
++#    --var-olan <dosya>   yeniden derleme, var olan AppImage'ı kullan
++#    --cikti <klasör>     ara çıktı klasörü (varsayılan: guncelleme-yayin)
+ # =============================================================================
+ set -euo pipefail
+ cd "$(dirname "$0")"
+@@ -29,34 +32,44 @@
+ SURUM=""
+ ELECTRON=""
+ TABAN="${ARENA_YAYIN_TABANI:-}"
++DEPO=""
+ VAR_OLAN=""
+ CIKTI="${CIKTI:-guncelleme-yayin}"
+ DERLE=1
+ 
++DEPO_VARSAYILAN="${XDG_DATA_HOME:-$HOME/.local/share}/arena-ai/guncelleme"
++
+ while [ $# -gt 0 ]; do
+     case "$1" in
+         --electron) ELECTRON="$2"; shift 2 ;;
+         --taban)    TABAN="$2"; shift 2 ;;
++        --depo)     DEPO="$DEPO_VARSAYILAN"; shift ;;
++        --depo=*)   DEPO="${1#--depo=}"; shift ;;
+         --var-olan) VAR_OLAN="$2"; DERLE=0; shift 2 ;;
+         --cikti)    CIKTI="$2"; shift 2 ;;
+         --derleme-yok) DERLE=0; shift ;;
+-        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
++        -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+         -*) hata "bilinmeyen seçenek: $1"; exit 1 ;;
+         *)  [ -z "$SURUM" ] || { hata "fazla argüman: $1"; exit 1; }; SURUM="$1"; shift ;;
+     esac
+ done
+ 
+-[ -n "$SURUM" ] || { hata "sürüm gerekli: ./guncelleme-yayinla.sh 3.100.0 --electron 45.5.0"; exit 1; }
++[ -n "$SURUM" ]    || { hata "sürüm gerekli: ./guncelleme-yayinla.sh 3.107.0 --electron 45.4.1 --depo"; exit 1; }
++[ -n "$ELECTRON" ] || { hata "--electron gerekli (paket içi Electron sürümü)"; exit 1; }
+ case "$SURUM" in v*) SURUM="${SURUM#v}" ;; esac
+-[ -n "$ELECTRON" ] || { hata "--electron gerekli (AppImage'a gömülecek Electron sürümü)"; exit 1; }
+-[ -n "$TABAN" ] || { hata "--taban gerekli: delta (.zsync) için MUTLAK URL tabanı şart (file:// çalışmaz)"; exit 1; }
+-TABAN="${TABAN%/}"
+-
+-# Delta isteniyorsa zsyncmake zorunlu: onsuz .zsync üretilmez ve istemci
+-# sessizce tam indirmeye düşer (100+ MB). Sessiz gerileme yok, burada durur.
+-command -v zsyncmake >/dev/null 2>&1 || { hata "zsyncmake kurulu değil (delta için gerekli): apt install zsync"; exit 1; }
+-command -v minisign  >/dev/null 2>&1 || { hata "minisign kurulu değil (imza için gerekli)"; exit 1; }
+-[ -f anahtarlar/arena-ai.key ] || { hata "gizli anahtar yok: anahtarlar/arena-ai.key"; exit 1; }
++
++if [ -n "$TABAN" ]; then
++    TABAN="${TABAN%/}"
++    # Delta isteniyorsa zsyncmake zorunlu: onsuz .zsync üretilmez ve istemci
++    # sessizce tam indirmeye düşer (100+ MB). Sessiz gerileme yok, burada durur.
++    command -v zsyncmake >/dev/null 2>&1 || {
++        hata "zsyncmake kurulu değil (uzak delta için gerekli): apt install zsync"
++        hata "yerel depo yeterliyse --taban VERMEYİN, --depo kullanın"
++        exit 1; }
++    [ -f anahtarlar/arena-ai.key ] || { hata "gizli anahtar yok: anahtarlar/arena-ai.key"; exit 1; }
++else
++    bilgi "kip: YEREL DEPO (delta yok, uzak repo gerekmez)"
++fi
+ 
+ if [ -n "$VAR_OLAN" ]; then
+     [ -f "$VAR_OLAN" ] || { hata "AppImage yok: $VAR_OLAN"; exit 1; }
+@@ -72,40 +85,51 @@
+ fi
+ 
+ PAKET_ADI="$(basename "$PAKET")"
+-ZSYNC_URL="$TABAN/$PAKET_ADI"
++ZSYNC_URL=""
++[ -n "$TABAN" ] && ZSYNC_URL="$TABAN/$PAKET_ADI"
+ 
+-bilgi "imzalanıyor + delta üretiliyor → $CIKTI"
++bilgi "imzalanıyor → $CIKTI"
+ ZSYNC_URL="$ZSYNC_URL" ELECTRON_SURUM="$ELECTRON" \
+     ./guncelleme-imzala.sh "$PAKET" "$SURUM" "$CIKTI"
+ 
+-for d in "$PAKET_ADI" "$PAKET_ADI.minisig" "$PAKET_ADI.sha256" "$PAKET_ADI.zsync" \
+-         guncelleme.json guncelleme.json.minisig; do
++GEREKLI="$PAKET_ADI $PAKET_ADI.minisig $PAKET_ADI.sha256 guncelleme.json guncelleme.json.minisig"
++[ -n "$TABAN" ] && GEREKLI="$GEREKLI $PAKET_ADI.zsync"
++for d in $GEREKLI; do
+     [ -s "$CIKTI/$d" ] || { hata "üretilmedi: $CIKTI/$d"; exit 1; }
+ done
+ grep -q '"electron"' "$CIKTI/guncelleme.json" || { hata "manifestte electron alanı yok"; exit 1; }
+ 
++if [ -n "$TABAN" ]; then
++    GITTI="Şu adrese YÜKLEYİN (hepsi aynı klasör/release):
++  $TABAN/"
++else
++    GITTI="Uzak yükleme YOK. Dosyalar şu yerel depoya kopyalanır:
++  ${DEPO:-$DEPO_VARSAYILAN}"
++fi
++
+ cat > "$CIKTI/YUKLE.txt" <<YUKLE
+ Arena AI — güncelleme yayını ($SURUM, Electron $ELECTRON)
++Kişi: $( [ -n "$TABAN" ] && echo "UZAK YAYIN (delta)" || echo "YEREL DEPO" )
+ 
+-Şu adrese YÜKLEYİN (hepsi aynı klasör/release):
+-  $TABAN/
++$GITTI
+ 
+ Dosyalar:
+-  $PAKET_ADI
+-  $PAKET_ADI.minisig
+-  $PAKET_ADI.sha256
+-  $PAKET_ADI.zsync
+-  guncelleme.json
+-  guncelleme.json.minisig
+-
+-zsync içindeki adres: $ZSYNC_URL
+-(file:// ile delta ÇALIŞMAZ; en az HTTP sunucusu gerekir.)
+-
+-İstemci akışı: manifest imzası → sha256 → .zsync ile yalnız farklı bloklar →
+-doğrulanmış AppImage → çıkışta atomik değiştirme → yeniden başlatınca yeni
+-Electron devrede.
++$(for d in $GEREKLI; do echo "  $d"; done)
++
++$([ -n "$TABAN" ] && echo "zsync içindeki adres: $ZSYNC_URL
++(file:// ile delta ÇALIŞMAZ; en az HTTP sunucusu gerekir.)" || echo "Delta (.zsync) yok — yerel kopya zaten hızlı.")
++
++İstemci akışı: imzalı manifest → sha256 → paket → doğrulama → çıkışta atomik
++değiştirme → yeniden başlatınca yeni sürüm/Electron devrede.
+ YUKLE
+ 
++if [ -n "$DEPO" ]; then
++    mkdir -p "$DEPO"
++    chmod 700 "$DEPO" 2>/dev/null || true
++    for d in $GEREKLI; do cp -f "$CIKTI/$d" "$DEPO/$d"; done
++    bilgi "yerel depo güncellendi: $DEPO"
++fi
++
+ echo
+ printf '\033[32mHAZIR\033[0m — %s (%s)\n' "$CIKTI" "$(du -sh "$CIKTI" | cut -f1)"
+ cat "$CIKTI/YUKLE.txt"
+--- a/guncelleme/blake2b.js
++++ b/guncelleme/blake2b.js
+@@ -1,18 +1,24 @@
+-// Blake2b-512 — saf JavaScript (bağımlılık YOK)
++// Blake2b-512 — saf JavaScript (bağımlılık YOK) + yerleşik hız yolu
+ //
+ // NEDEN: Electron'un Node sürümü BoringSSL tabanlıdır ve `blake2b512`
+ // DESTEKLENMEZ ("Digest method not supported"). minisign imzası dosyanın
+-// blake2b-512 özeti üzerinden atıldığı için, düz Node'da çalışan doğrulama
++// blake2b-512 özeti üzerinden atıldığı için düz Node'da çalışan doğrulama
+ // GERÇEK UYGULAMADA %100 başarısız oluyordu. Bu uygulama her iki ortamda da
+ // aynı sonucu verir.
+ //
+-// Doğruluk: Node'un yerleşik blake2b512'si ile BİREBİR karşılaştırılarak
+-// test edilir (bkz. testler/test-blake2b.js).
+-const IV = [
+-  0x6a09e667f3bcc908n, 0xbb67ae8584caa73bn, 0x3c6ef372fe94f82bn, 0xa54ff53a5f1d36f1n,
+-  0x510e527fade682d1n, 0x9b05688c2b3e6c1fn, 0x1f83d9abfb41bd6bn, 0x5be0cd19137e2179n,
+-];
+-
++// v3.107 — HIZ: eski uygulama BigInt kullanıyordu; 114 MB'lık bir AppImage
++// özeti ~7 DAKİKA sürüyordu (ölçüldü). Artık 64-bit işlemler 32-bit lo/hi
++// çiftleriyle, durum modül düzeyinde (blok başına ayırma yok) yapılır.
++// Düz Node'da yerleşik blake2b512 varsa o kullanılır (114 MB ≈ 1 sn).
++// Doğruluk: testler/test-blake2b.js yerleşik özetle birebir karşılaştırır.
++const IVLO = new Uint32Array([
++  0xf3bcc908, 0x84caa73b, 0xfe94f82b, 0x5f1d36f1,
++  0xade682d1, 0x2b3e6c1f, 0xfb41bd6b, 0x137e2179,
++]);
++const IVHI = new Uint32Array([
++  0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
++  0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
++]);
+ const SIGMA = [
+   [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+   [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+@@ -24,90 +30,136 @@
+   [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+   [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
+   [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
++  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
++  [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+ ];
+ 
+-const M64 = (1n << 64n) - 1n;
++// Modül düzeyinde çalışma alanı: blok başına ayırma YOK (hız).
++const v = new Uint32Array(32);      // 16 kelime, lo/hi çifti olarak
++const mlo = new Uint32Array(16);
++const mhi = new Uint32Array(16);
++
++// 64-bit toplama: v[a] = v[a] + v[b] + (xlo,xhi)
++function ekleG(a, b, xlo, xhi) {
++  let lo = v[a * 2] + v[b * 2];
++  let hi = v[a * 2 + 1] + v[b * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
++  lo = lo >>> 0; hi = hi >>> 0;
++  lo = lo + xlo; hi = hi + xhi + (lo > 0xffffffff ? 1 : 0);
++  v[a * 2] = lo >>> 0; v[a * 2 + 1] = hi >>> 0;
++}
++
++function G(a, b, c, d, x, y) {
++  ekleG(a, b, mlo[x], mhi[x]);
++  // d = rotr64(d ^ a, 32) → lo/hi yer değiştirir
++  let dl = (v[d * 2] ^ v[a * 2]) >>> 0;
++  let dh = (v[d * 2 + 1] ^ v[a * 2 + 1]) >>> 0;
++  v[d * 2] = dh; v[d * 2 + 1] = dl;
++  // c = c + d
++  let lo = v[c * 2] + v[d * 2];
++  let hi = v[c * 2 + 1] + v[d * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
++  v[c * 2] = lo >>> 0; v[c * 2 + 1] = hi >>> 0;
++  // b = rotr64(b ^ c, 24)
++  let bl = (v[b * 2] ^ v[c * 2]) >>> 0;
++  let bh = (v[b * 2 + 1] ^ v[c * 2 + 1]) >>> 0;
++  v[b * 2] = ((bl >>> 24) | (bh << 8)) >>> 0;
++  v[b * 2 + 1] = ((bh >>> 24) | (bl << 8)) >>> 0;
++  ekleG(a, b, mlo[y], mhi[y]);
++  // d = rotr64(d ^ a, 16)
++  dl = (v[d * 2] ^ v[a * 2]) >>> 0;
++  dh = (v[d * 2 + 1] ^ v[a * 2 + 1]) >>> 0;
++  v[d * 2] = ((dl >>> 16) | (dh << 16)) >>> 0;
++  v[d * 2 + 1] = ((dh >>> 16) | (dl << 16)) >>> 0;
++  // c = c + d
++  lo = v[c * 2] + v[d * 2];
++  hi = v[c * 2 + 1] + v[d * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
++  v[c * 2] = lo >>> 0; v[c * 2 + 1] = hi >>> 0;
++  // b = rotr64(b ^ c, 63) = rotl 1
++  bl = (v[b * 2] ^ v[c * 2]) >>> 0;
++  bh = (v[b * 2 + 1] ^ v[c * 2 + 1]) >>> 0;
++  v[b * 2] = ((bl << 1) | (bh >>> 31)) >>> 0;
++  v[b * 2 + 1] = ((bh << 1) | (bl >>> 31)) >>> 0;
++}
+ 
+-function dondur(x, n) {
+-  const v = x & M64;
+-  if (n === 32n) return ((v >> 32n) | (v << 32n)) & M64;
+-  return ((v >> n) | (v << (64n - n))) & M64;
++function dondur(x) {  // 64-bit rotl 32 → yalnızca lo/hi takası
++  return x;
+ }
+ 
+-function blake2b512_saf(veri) {
+-  const tampon = Buffer.isBuffer(veri) ? veri : Buffer.from(veri);
+-  const h = IV.slice();
++let yerlesikDenendi = false;
++let yerlesikVar = false;
++function yerlesikDene() {
++  if (yerlesikDenendi) return yerlesikVar;
++  yerlesikDenendi = true;
++  try {
++    const kripto = require('crypto');
++    kripto.createHash('blake2b512').update(Buffer.alloc(0)).digest();
++    yerlesikVar = true;
++  } catch { yerlesikVar = false; }
++  return yerlesikVar;
++}
+ 
+-  // parametre bloğu: digest=64, key=0, fanout=1, depth=1
+-  h[0] = h[0] ^ 0x01010040n;
++// h: 8 kelime (lo/hi), blok: 128 bayt
++function sikistir(hlo, hhi, tampon, konum, tlo, thi, son) {
++  for (let i = 0; i < 8; i++) {
++    v[i * 2] = hlo[i]; v[i * 2 + 1] = hhi[i];
++    v[(i + 8) * 2] = IVLO[i]; v[(i + 8) * 2 + 1] = IVHI[i];
++  }
++  // v[12]/v[13] = 64-bit sayaç, v[14] = son-blok bayrağı (f0)
++  v[24] = (v[24] ^ tlo) >>> 0;
++  v[25] = (v[25] ^ thi) >>> 0;
++  if (son) { v[28] = (v[28] ^ 0xffffffff) >>> 0; v[29] = (v[29] ^ 0xffffffff) >>> 0; }
++  for (let i = 0; i < 16; i++) {
++    mlo[i] = tampon.readUInt32LE(konum + i * 8);
++    mhi[i] = tampon.readUInt32LE(konum + i * 8 + 4);
++  }
++  for (let tur = 0; tur < 12; tur++) {
++    const s = SIGMA[tur];
++    G(0, 4, 8, 12, s[0], s[1]);
++    G(1, 5, 9, 13, s[2], s[3]);
++    G(2, 6, 10, 14, s[4], s[5]);
++    G(3, 7, 11, 15, s[6], s[7]);
++    G(0, 5, 10, 15, s[8], s[9]);
++    G(1, 6, 11, 12, s[10], s[11]);
++    G(2, 7, 8, 13, s[12], s[13]);
++    G(3, 4, 9, 14, s[14], s[15]);
++  }
++  for (let i = 0; i < 8; i++) {
++    hlo[i] = (hlo[i] ^ v[i * 2] ^ v[(i + 8) * 2]) >>> 0;
++    hhi[i] = (hhi[i] ^ v[i * 2 + 1] ^ v[(i + 8) * 2 + 1]) >>> 0;
++  }
++}
+ 
+-  const blokBoyu = 128;
+-  const t = 0n;   // toplam bayt sayacı (tek parça)
+-  void t;
+-  let sayac = 0n;
+-
+-  const v = new Array(16);
+-  const m = new Array(16);
+-
+-  function blokIsle(blok, son, uzunluk) {
+-    for (let i = 0; i < 16; i++) m[i] = blok.readBigUInt64LE(i * 8);
+-    for (let i = 0; i < 8; i++) { v[i] = h[i]; v[i + 8] = IV[i]; }
+-    v[12] = v[12] ^ ((sayac & 0xffffffffffffffffn));
+-    v[13] = v[13] ^ ((sayac >> 64n) & 0xffffffffffffffffn);
+-    if (son) { v[14] = ~v[14] & M64; }
+-
+-    const G = (a, b, c, d, x, y) => {
+-      v[a] = (v[a] + v[b] + x) & M64;
+-      v[d] = dondur(v[d] ^ v[a], 32n);
+-      v[c] = (v[c] + v[d]) & M64;
+-      v[b] = dondur(v[b] ^ v[c], 24n);
+-      v[a] = (v[a] + v[b] + y) & M64;
+-      v[d] = dondur(v[d] ^ v[a], 16n);
+-      v[c] = (v[c] + v[d]) & M64;
+-      v[b] = dondur(v[b] ^ v[c], 63n);
+-    };
+-
+-    for (let r = 0; r < 12; r++) {
+-      const s = SIGMA[r % 10];
+-      G(0, 4, 8, 12, m[s[0]], m[s[1]]);
+-      G(1, 5, 9, 13, m[s[2]], m[s[3]]);
+-      G(2, 6, 10, 14, m[s[4]], m[s[5]]);
+-      G(3, 7, 11, 15, m[s[6]], m[s[7]]);
+-      G(0, 5, 10, 15, m[s[8]], m[s[9]]);
+-      G(1, 6, 11, 12, m[s[10]], m[s[11]]);
+-      G(2, 7, 8, 13, m[s[12]], m[s[13]]);
+-      G(3, 4, 9, 14, m[s[14]], m[s[15]]);
+-    }
+-    for (let i = 0; i < 8; i++) h[i] = h[i] ^ v[i] ^ v[i + 8];
+-    void uzunluk;
+-  }
+-
+-  const tamBlok = Math.floor(tampon.length / blokBoyu);
+-  // Son blok HER ZAMAN son sayılır; tam kat ise boş blok eklenir.
+-  for (let i = 0; i < tamBlok; i++) {
+-    const sonuncuMu = (i === tamBlok - 1) && (tampon.length % blokBoyu === 0);
+-    // sayaç: bu blokla birlikte işlenen toplam bayt
+-    sayac += BigInt(sonuncuMu ? blokBoyu : blokBoyu);
+-    blokIsle(tampon.subarray(i * blokBoyu, (i + 1) * blokBoyu), sonuncuMu, blokBoyu);
+-    if (sonuncuMu) {
+-      // zaten sonlandı
+-      return cikti(h);
+-    }
+-  }
+-
+-  const kalanBas = tamBlok * blokBoyu;
+-  const kalan = tampon.subarray(kalanBas);
+-  const sonBlok = Buffer.alloc(blokBoyu, 0);
+-  kalan.copy(sonBlok);
+-  sayac += BigInt(kalan.length);
+-  blokIsle(sonBlok, true, kalan.length);
+-  return cikti(h);
+-}
+-
+-function cikti(h) {
+-  const c = Buffer.alloc(64);
+-  for (let i = 0; i < 8; i++) c.writeBigUInt64LE(h[i] & M64, i * 8);
+-  return c;
++function blake2b512_saf(veri) {
++  const tampon = Buffer.isBuffer(veri) ? veri : Buffer.from(veri);
++  // ARENA_BLAKE2B_SAF=1 → yerleşik yol kapatılır (Electron yolunu test etmek için)
++  if (process.env.ARENA_BLAKE2B_SAF !== '1' && yerlesikDene()) {
++    return require('crypto').createHash('blake2b512').update(tampon).digest();
++  }
++  const hlo = new Uint32Array(8);
++  const hhi = new Uint32Array(8);
++  for (let i = 0; i < 8; i++) { hlo[i] = IVLO[i]; hhi[i] = IVHI[i]; }
++  hlo[0] ^= 0x01010040;   // çıktı 64 bayt, anahtar yok
++  const uzunluk = tampon.length;
++  let konum = 0;
++  let tlo = 0, thi = 0;
++  while (konum + 128 < uzunluk) {
++    const once = tlo; tlo = (tlo + 128) >>> 0;
++    if (tlo < once) thi = (thi + 1) >>> 0;
++    sikistir(hlo, hhi, tampon, konum, tlo, thi, false);
++    konum += 128;
++  }
++  // son blok (0..128 bayt) — sıfırla doldurulur, sayaç = toplam uzunluk
++  const son = Buffer.alloc(128);
++  tampon.copy(son, 0, konum, uzunluk);
++  const kalan = uzunluk - konum;
++  const once = tlo; tlo = (tlo + kalan) >>> 0;
++  if (tlo < once) thi = (thi + 1) >>> 0;
++  sikistir(hlo, hhi, son, 0, tlo, thi, true);
++  const cikti = Buffer.allocUnsafe(64);
++  for (let i = 0; i < 8; i++) {
++    cikti.writeUInt32LE(hlo[i], i * 8);
++    cikti.writeUInt32LE(hhi[i], i * 8 + 4);
++  }
++  return cikti;
+ }
+ 
+-module.exports = { blake2b512_saf };
++module.exports = { blake2b512_saf };
+\ Dosya sonunda yenisatır yok
+--- a/guncelleme/cekirdek.js
++++ b/guncelleme/cekirdek.js
+@@ -1,115 +1,9 @@
+-// Blake2b-512 — saf JavaScript (bağımlılık YOK)
++// BLAKE2b-512 — tek uygulama: guncelleme/blake2b.js
+ //
+-// NEDEN: Electron'un Node sürümü BoringSSL tabanlıdır ve `blake2b512`
+-// DESTEKLENMEZ ("Digest method not supported"). minisign imzası dosyanın
+-// blake2b-512 özeti üzerinden atıldığı için, düz Node'da çalışan doğrulama
+-// GERÇEK UYGULAMADA %100 başarısız oluyordu. Bu uygulama her iki ortamda da
+-// aynı sonucu verir.
+-//
+-// Doğruluk: Node'un yerleşik blake2b512'si ile BİREBİR karşılaştırılarak
+-// test edilir (bkz. testler/test-blake2b.js).
+-const IV = [
+-  0x6a09e667f3bcc908n, 0xbb67ae8584caa73bn, 0x3c6ef372fe94f82bn, 0xa54ff53a5f1d36f1n,
+-  0x510e527fade682d1n, 0x9b05688c2b3e6c1fn, 0x1f83d9abfb41bd6bn, 0x5be0cd19137e2179n,
+-];
+-
+-const SIGMA = [
+-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+-  [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+-  [11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4],
+-  [7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
+-  [9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13],
+-  [2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
+-  [12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11],
+-  [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+-  [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
+-  [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
+-];
+-
+-const M64 = (1n << 64n) - 1n;
+-
+-function dondur(x, n) {
+-  const v = x & M64;
+-  if (n === 32n) return ((v >> 32n) | (v << 32n)) & M64;
+-  return ((v >> n) | (v << (64n - n))) & M64;
+-}
+-
+-function blake2b512_saf(veri) {
+-  const tampon = Buffer.isBuffer(veri) ? veri : Buffer.from(veri);
+-  const h = IV.slice();
+-
+-  // parametre bloğu: digest=64, key=0, fanout=1, depth=1
+-  h[0] = h[0] ^ 0x01010040n;
+-
+-  const blokBoyu = 128;
+-  const t = 0n;   // toplam bayt sayacı (tek parça)
+-  void t;
+-  let sayac = 0n;
+-
+-  const v = new Array(16);
+-  const m = new Array(16);
+-
+-  function blokIsle(blok, son, uzunluk) {
+-    for (let i = 0; i < 16; i++) m[i] = blok.readBigUInt64LE(i * 8);
+-    for (let i = 0; i < 8; i++) { v[i] = h[i]; v[i + 8] = IV[i]; }
+-    v[12] = v[12] ^ ((sayac & 0xffffffffffffffffn));
+-    v[13] = v[13] ^ ((sayac >> 64n) & 0xffffffffffffffffn);
+-    if (son) { v[14] = ~v[14] & M64; }
+-
+-    const G = (a, b, c, d, x, y) => {
+-      v[a] = (v[a] + v[b] + x) & M64;
+-      v[d] = dondur(v[d] ^ v[a], 32n);
+-      v[c] = (v[c] + v[d]) & M64;
+-      v[b] = dondur(v[b] ^ v[c], 24n);
+-      v[a] = (v[a] + v[b] + y) & M64;
+-      v[d] = dondur(v[d] ^ v[a], 16n);
+-      v[c] = (v[c] + v[d]) & M64;
+-      v[b] = dondur(v[b] ^ v[c], 63n);
+-    };
+-
+-    for (let r = 0; r < 12; r++) {
+-      const s = SIGMA[r % 10];
+-      G(0, 4, 8, 12, m[s[0]], m[s[1]]);
+-      G(1, 5, 9, 13, m[s[2]], m[s[3]]);
+-      G(2, 6, 10, 14, m[s[4]], m[s[5]]);
+-      G(3, 7, 11, 15, m[s[6]], m[s[7]]);
+-      G(0, 5, 10, 15, m[s[8]], m[s[9]]);
+-      G(1, 6, 11, 12, m[s[10]], m[s[11]]);
+-      G(2, 7, 8, 13, m[s[12]], m[s[13]]);
+-      G(3, 4, 9, 14, m[s[14]], m[s[15]]);
+-    }
+-    for (let i = 0; i < 8; i++) h[i] = h[i] ^ v[i] ^ v[i + 8];
+-    void uzunluk;
+-  }
+-
+-  const tamBlok = Math.floor(tampon.length / blokBoyu);
+-  // Son blok HER ZAMAN son sayılır; tam kat ise boş blok eklenir.
+-  for (let i = 0; i < tamBlok; i++) {
+-    const sonuncuMu = (i === tamBlok - 1) && (tampon.length % blokBoyu === 0);
+-    // sayaç: bu blokla birlikte işlenen toplam bayt
+-    sayac += BigInt(sonuncuMu ? blokBoyu : blokBoyu);
+-    blokIsle(tampon.subarray(i * blokBoyu, (i + 1) * blokBoyu), sonuncuMu, blokBoyu);
+-    if (sonuncuMu) {
+-      // zaten sonlandı
+-      return cikti(h);
+-    }
+-  }
+-
+-  const kalanBas = tamBlok * blokBoyu;
+-  const kalan = tampon.subarray(kalanBas);
+-  const sonBlok = Buffer.alloc(blokBoyu, 0);
+-  kalan.copy(sonBlok);
+-  sayac += BigInt(kalan.length);
+-  blokIsle(sonBlok, true, kalan.length);
+-  return cikti(h);
+-}
+-
+-function cikti(h) {
+-  const c = Buffer.alloc(64);
+-  for (let i = 0; i < 8; i++) c.writeBigUInt64LE(h[i] & M64, i * 8);
+-  return c;
+-}
+-
++// v3.107: burada ayrı bir BigInt kopyası vardı (0.27 MB/s → 114 MB paket
++// ~7 DAKİKA). Tek kaynak artık blake2b.js: 32-bit lo/hi, ~5 MB/s, düz Node'da
++// yerleşik blake2b512 varsa yerleşik yol. Testler iki yolu da karşılaştırır.
++const { blake2b512_saf } = require('./blake2b.js');
+ 
+ // Güncelleme çekirdeği — saf fonksiyonlar (main.js'e taşınacak)
+ const crypto = require('node:crypto');
+--- /dev/null
++++ b/guncelleme/imzala.js
+@@ -0,0 +1,128 @@
++#!/usr/bin/env node
++// =============================================================================
++//  Arena AI — minisign uyumlu imzalayıcı (harici araç GEREKMEZ)
++//
++//  NEDEN VAR: guncelleme-imzala.sh minisign ikilisine bağımlıydı. Kullanıcının
++//  makinesinde minisign kurulu değilse yerel güncelleme paketi HİÇ üretilemiyordu
++//  ("uzak depo yok, yerel depo var" durumunda tek yol buydu). Uygulama imzayı
++//  zaten Node crypto + saf JS BLAKE2b ile doğruluyor; imzalama da aynı yolu
++//  kullanabilir. Bu dosya üretimle AYNI biçimi (minisign "Ed" imzası) yazar.
++//
++//  KULLANIM
++//    node guncelleme/imzala.js <dosya> --yorum "surum:3.107.0"
++//    node guncelleme/imzala.js <dosya> --yorum ... --cikti /yol/x.minisig
++//    node guncelleme/imzala.js --dogrula <dosya> <imza> --genel anahtarlar/arena-ai.pub
++//
++//  Gizli anahtar: anahtarlar/arena-ai.key (minisign -G -W ile üretilmiş, şifresiz)
++// =============================================================================
++'use strict';
++const fs = require('node:fs');
++const path = require('node:path');
++const kripto = require('node:crypto');
++const { blake2b512_saf } = require('./blake2b.js');
++
++const BETIK_DIZINI = path.resolve(__dirname, '..');
++
++function hata(mesaj) {
++  process.stderr.write('[HATA] ' + mesaj + '\n');
++  process.exit(1);
++}
++
++// minisign gizli anahtar dosyası: 2. satır base64 = "Ed" + keyid(8) + seed(+pk).
++// Şifresiz (-W) anahtarda 32 baytlık seed, genel anahtarın son 32 baytıyla
++// eşleşene kadar taranır (minisign biçiminde sabit bir ofset yok).
++function anahtar_oku(gizliYol, genelYol) {
++  if (!fs.existsSync(gizliYol)) hata('gizli anahtar yok: ' + gizliYol);
++  const gizBlob = Buffer.from(fs.readFileSync(gizliYol, 'utf8').trim().split('\n')[1].trim(), 'base64');
++  // minisign gizli anahtar dosyasında anahtar kimliği 2..10'da DEĞİL (o alan
++  // sürüm/ayrılmış baytlar). Kimlik, genel anahtar dosyasının 2..10'undadır;
++  // imza satırı da onu taşımak zorunda. ÖLÇÜLDÜ: giz[2..10]=0000423200000000,
++  // pub[2..10]=bad61b9611764304 — eşleşmiyor.
++  const genelYolEtkin = genelYol || path.join(BETIK_DIZINI, 'anahtarlar', 'arena-ai.pub');
++  if (!fs.existsSync(genelYolEtkin)) hata('genel anahtar yok (anahtar kimliği için gerekli): ' + genelYolEtkin);
++  const genelB64 = fs.readFileSync(genelYolEtkin, 'utf8').trim().split('\n')[1].trim();
++  const pubBlob = Buffer.from(genelB64, 'base64');
++  const pubPk = pubBlob.subarray(10);
++  const anahtarKimligi = pubBlob.subarray(2, 10);
++  for (let i = 0; i + 32 <= gizBlob.length; i++) {
++    try {
++      const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'),
++        gizBlob.subarray(i, i + 32)]);
++      const k = kripto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
++      const d = kripto.createPublicKey(k).export({ format: 'der', type: 'spki' });
++      const pk = d.subarray(d.length - 32);
++      if (!pk.equals(pubPk)) continue;
++      return { privateKey: k, keyid: anahtarKimligi, genelB64: genelB64 };
++    } catch { }
++  }
++  hata('gizli anahtar çözümlenemedi (parolalı olabilir): ' + gizliYol);
++}
++
++function imzala(icerik, anahtar, yorum) {
++  const ozet = blake2b512_saf(icerik);
++  const imza = kripto.sign(null, ozet, anahtar.privateKey);
++  const satir = Buffer.concat([Buffer.from('ED'), anahtar.keyid, imza]).toString('base64');
++  const genel = kripto.sign(null, Buffer.concat([imza, Buffer.from(yorum, 'utf8')]), anahtar.privateKey);
++  return ['untrusted comment: arena yerel yayin', satir, 'trusted comment: ' + yorum,
++    genel.toString('base64'), ''].join('\n');
++}
++
++function dogrula(icerik, imzaMetni, genelB64) {
++  const satirlar = String(imzaMetni).split('\n');
++  if (satirlar.length < 4) return { gecerli: false, neden: 'imza biçimi bozuk' };
++  const imzaBlob = Buffer.from(satirlar[1].trim(), 'base64');
++  const genelBlob = Buffer.from(genelB64.trim(), 'base64');
++  if (imzaBlob.length !== 74 || genelBlob.length !== 42) return { gecerli: false, neden: 'blok uzunluğu yanlış' };
++  if (!imzaBlob.subarray(0, 2).toString().startsWith('ED')) return { gecerli: false, neden: 'algoritma ED değil' };
++  if (!imzaBlob.subarray(2, 10).equals(genelBlob.subarray(2, 10))) return { gecerli: false, neden: 'anahtar kimliği uyuşmuyor' };
++  const der = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), genelBlob.subarray(10)]);
++  const acik = kripto.createPublicKey({ key: der, format: 'der', type: 'spki' });
++  const imza = imzaBlob.subarray(10);
++  if (!kripto.verify(null, blake2b512_saf(icerik), acik, imza)) return { gecerli: false, neden: 'imza doğrulanmadı' };
++  const yorum = (satirlar[2] || '').replace(/^trusted comment: /, '');
++  const genel = Buffer.from((satirlar[3] || '').trim(), 'base64');
++  if (!kripto.verify(null, Buffer.concat([imza, Buffer.from(yorum, 'utf8')]), acik, genel)) {
++    return { gecerli: false, neden: 'güvenilir yorum imzası doğrulanmadı' };
++  }
++  return { gecerli: true, yorum: yorum };
++}
++
++function argumanlar(argv) {
++  const a = { _: [] };
++  for (let i = 0; i < argv.length; i++) {
++    const p = argv[i];
++    if (p === '--yorum') a.yorum = argv[++i];
++    else if (p === '--cikti') a.cikti = argv[++i];
++    else if (p === '--anahtar') a.anahtar = argv[++i];
++    else if (p === '--genel') a.genel = argv[++i];
++    else if (p === '--dogrula') a.dogrula = true;
++    else a._.push(p);
++  }
++  return a;
++}
++
++if (require.main === module) {
++  const a = argumanlar(process.argv.slice(2));
++  if (a.dogrula) {
++    const [dosya, imza] = a._;
++    if (!dosya || !imza) hata('kullanım: --dogrula <dosya> <imza> --genel <pub>');
++    const genel = a.genel || path.join(BETIK_DIZINI, 'anahtarlar', 'arena-ai.pub');
++    const genelB64 = fs.readFileSync(genel, 'utf8').trim().split('\n')[1].trim();
++    const s = dogrula(fs.readFileSync(dosya), fs.readFileSync(imza, 'utf8'), genelB64);
++    if (!s.gecerli) hata('imza geçersiz: ' + s.neden);
++    process.stdout.write('İMZA DOĞRU (' + s.yorum + ')\n');
++    process.exit(0);
++  }
++  const dosya = a._[0];
++  if (!dosya) hata('kullanım: imzala <dosya> --yorum "surum:1.2.3"');
++  if (!a.yorum) hata('--yorum zorunlu (trusted comment)');
++  const anahtar = anahtar_oku(a.anahtar || path.join(BETIK_DIZINI, 'anahtarlar', 'arena-ai.key'));
++  const metin = imzala(fs.readFileSync(dosya), anahtar, a.yorum);
++  const hedef = a.cikti || (dosya + '.minisig');
++  fs.writeFileSync(hedef, metin, { mode: 0o644 });
++  const kendi = dogrula(fs.readFileSync(dosya), metin, anahtar.genelB64);
++  if (!kendi.gecerli) hata('üretilen imza kendi doğrulayıcımızdan geçmedi: ' + kendi.neden);
++  process.stdout.write('imzalandı: ' + hedef + ' (' + a.yorum + ')\n');
++}
++
++module.exports = { anahtar_oku, imzala, dogrula };
+--- a/guncelleme/testler/e2e-guncelleme.js
++++ b/guncelleme/testler/e2e-guncelleme.js
+@@ -76,10 +76,12 @@
+   return main.slice(i, nokta + 1);
+ }
+ 
+-const ISLEVLERR = ['dondur', 'cikti', 'blake2b512_saf', 'minisign_dogrula', 'surum_coz',
++// v3.107 — BLAKE2b 32-bit lo/hi uygulaması: yardımcı işlevler ve çalışma
++// alanları da ayıklanır (isimler değişti: IV → IVLO/IVHI, M64/dondur/cikti YOK).
++const ISLEVLERR = ['blakeEkle', 'blakeG', 'blakeSikistir', 'blake2b512_saf', 'minisign_dogrula', 'surum_coz',
+   'surum_karsilastir', 'manifest_dogrula', 'guncelleme_karari',
+   'guncelleme_kaynagi_oku', 'guncelleme_paketi_hazirla', 'guncelleme_atomik_yerlestir'];
+-const SABITLER = ['IV', 'SIGMA', 'M64'];
++const SABITLER = ['IVLO', 'IVHI', 'SIGMA', 'blakeDurum', 'blakeMlo', 'blakeMhi'];
+ 
+ const parcalar = [];
+ for (const a of SABITLER) {
+--- a/testler/hepsi.sh
++++ b/testler/hepsi.sh
+@@ -84,6 +84,9 @@
+ kos_node electron-devir testler/electron-devir-test.js
+ 
+ # Gerçek devir testi Electron + derlenmiş AppImage ister (ağır, ~1 dk).
++# Yerel depo yayını (v3.107): uzak repo/minisign/zsyncmake OLMADAN paket üretimi
++kos yerel-yayin ./testler/yerel-yayin-test.sh
++
+ if [ "${ARENA_E2E:-0}" = "1" ]; then
+   kos devir-gercek ./testler/devir-gercek-test.sh
+   kos electron-devir-gercek ./testler/electron-devir-gercek-test.sh
+--- /dev/null
++++ b/testler/yerel-yayin-test.sh
+@@ -0,0 +1,87 @@
++#!/usr/bin/env bash
++# =============================================================================
++#  YEREL DEPO YAYINI — uzak repo OLMADAN güncelleme paketi üretimi
++#
++#  ÖLÇÜLEN DURUM: kullanıcının uzak (GitHub) arena deposu YOK, yalnız yerel
++#  güncelleme klasörü var. Eski zincir minisign + zsyncmake ikililerini şart
++#  koşuyordu; ikisi de kurulu olmayınca paket HİÇ üretilemiyordu.
++#  v3.107: imza Node ile (guncelleme/imzala.js), delta yalnız --taban verilince.
++# =============================================================================
++set -uo pipefail
++cd "$(dirname "$0")/.." || exit 1
++
++toplam=0; hata=0
++olc() { toplam=$((toplam+1)); if [ "${2:-0}" = "1" ]; then printf '  ✔ %s\n' "$1"; else printf '  ✘ %s\n' "$1"; hata=$((hata+1)); fi; }
++
++G=$(mktemp -d /tmp/arena-yerel-yayin-XXXXXX) || exit 1
++temizle() { rm -rf "$G"; }
++trap temizle EXIT
++
++# 1) Sahte "AppImage" + doğrudan imzalama (minisign GEREKMEDEN)
++head -c 1048576 /dev/urandom > "$G/ArenaAI-x86_64.AppImage"
++SURUM="3.107.0"
++ELECTRON_SURUM=45.4.1 ./guncelleme-imzala.sh "$G/ArenaAI-x86_64.AppImage" "$SURUM" "$G/paket" > "$G/imza.log" 2>&1
++IMZA_RC=$?
++olc "imzalama minisign olmadan geçti" "$([ "$IMZA_RC" -eq 0 ] && echo 1 || echo 0)"
++[ "$IMZA_RC" -eq 0 ] || tail -5 "$G/imza.log" | sed 's/^/      /'
++olc "paket imzası üretildi" "$([ -s "$G/paket/ArenaAI-x86_64.AppImage.minisig" ] && echo 1 || echo 0)"
++olc "manifest imzası üretildi" "$([ -s "$G/paket/guncelleme.json.minisig" ] && echo 1 || echo 0)"
++olc "sha256 dosyası üretildi" "$([ -s "$G/paket/ArenaAI-x86_64.AppImage.sha256" ] && echo 1 || echo 0)"
++olc "yerel kipte .zsync YOK" "$([ ! -e "$G/paket/ArenaAI-x86_64.AppImage.zsync" ] && echo 1 || echo 0)"
++olc "manifestte electron alanı var" "$(grep -q '"electron": "45.4.1"' "$G/paket/guncelleme.json" && echo 1 || echo 0)"
++
++# 2) Yayınla → depoya kopyala (--taban YOK)
++./guncelleme-yayinla.sh "$SURUM" --electron 45.4.1 \
++    --var-olan "$G/ArenaAI-x86_64.AppImage" --cikti "$G/yayin" --depo="$G/depo" \
++    > "$G/yayinla.log" 2>&1
++YAYIN_RC=$?
++olc "yerel depo kipinde yayın geçti" "$([ "$YAYIN_RC" -eq 0 ] && echo 1 || echo 0)"
++[ "$YAYIN_RC" -eq 0 ] || tail -6 "$G/yayinla.log" | sed 's/^/      /'
++for d in ArenaAI-x86_64.AppImage ArenaAI-x86_64.AppImage.minisig \
++         ArenaAI-x86_64.AppImage.sha256 guncelleme.json guncelleme.json.minisig; do
++    olc "depoda $d" "$([ -s "$G/depo/$d" ] && echo 1 || echo 0)"
++done
++
++# 3) UYGULAMANIN KENDİ DOĞRULAYICISI depoyu kabul ediyor mu?
++node - "$G/depo" <<'NODE' > "$G/dogrula.log" 2>&1
++const fs = require('node:fs');
++const path = require('node:path');
++const akis = require(path.resolve('guncelleme/akis.js'));
++const genel = fs.readFileSync('anahtarlar/arena-ai.pub', 'utf8').trim().split('\n')[1].trim();
++const depo = process.argv[2];
++const k = akis.kaynagi_oku(depo);
++if (k.durum !== 'var') { console.log('RED:' + (k.neden || k.durum)); process.exit(1); }
++const hedef = path.join(depo, '..', 'hedef');
++fs.mkdirSync(hedef, { recursive: true });
++const h = akis.paketi_hazirla(depo, k.manifest, hedef, genel);
++if (!h.basarili) { console.log('RED:' + h.neden); process.exit(1); }
++// Kurcalama: manifest sürümü değişirse PAKETLEME reddetmeli (imzalı sürüm
++// trusted comment içindedir; manifest ile oynanamaz).
++const yol = path.join(depo, 'guncelleme.json');
++const asil = fs.readFileSync(yol, 'utf8');
++fs.writeFileSync(yol, asil.replace(/"surum": "[^"]+"/, '"surum": "9.9.9"'));
++const bozukManifest = JSON.parse(fs.readFileSync(yol, 'utf8'));
++const h2 = akis.paketi_hazirla(depo, bozukManifest, hedef, genel);
++fs.writeFileSync(yol, asil);
++if (h2.basarili) { console.log('RED:kurcalama kabul edildi'); process.exit(1); }
++console.log('TAMAM:' + k.manifest.surum + ' kurcalama:' + h2.neden);
++NODE
++DOGRU_RC=$?
++olc "uygulama modülü depoyu doğruladı" "$([ "$DOGRU_RC" -eq 0 ] && echo 1 || echo 0)"
++grep -q '^TAMAM:' "$G/dogrula.log" || tail -3 "$G/dogrula.log" | sed 's/^/      /'
++olc "kurcalanmış manifest reddedildi" "$(grep -q 'RED:kurcalama kabul edildi' "$G/dogrula.log" && echo 0 || echo 1)"
++
++# 4) Uzak kip hâlâ delta istiyor (zsyncmake yoksa net hata, sessiz geçiş YOK)
++if ! command -v zsyncmake >/dev/null 2>&1; then
++    ./guncelleme-yayinla.sh "$SURUM" --electron 45.4.1 --var-olan "$G/ArenaAI-x86_64.AppImage" \
++        --cikti "$G/yayin-uzak" --taban https://ornek.invalid/arena > "$G/uzak.log" 2>&1
++    UZAK_RC=$?
++    olc "uzak kip zsyncmake yokken NET hata veriyor" "$([ "$UZAK_RC" -ne 0 ] && grep -q 'zsyncmake' "$G/uzak.log" && echo 1 || echo 0)"
++else
++    olc "uzak kip sınaması atlandı (zsyncmake kurulu)" 1
++fi
++
++echo
++echo "$((toplam-hata))/$toplam geçti"
++if [ "$hata" -gt 0 ]; then echo "SONUÇ: YEREL DEPO YAYINI HATALI ($hata)"; exit 1; fi
++echo "SONUÇ: YEREL DEPO YAYINI DOĞRU"
+--- a/testler/yayin-test.js
++++ b/testler/yayin-test.js
+@@ -91,11 +91,19 @@
+   oku("ArenaAI-x86_64.AppImage.minisig").length > 0 && oku("guncelleme.json.minisig").length > 0);
+ kontrol("YUKLE.txt yükleme listesini yazar", /guncelleme\.json\.minisig/.test(oku("YUKLE.txt")));
+ 
+-// delta için adres şart: sessizce tam indirmeye düşmesin
++// v3.107 — --taban VERİLMEZSE uzak/delta kipi değil YEREL DEPO kipi çalışır:
++// depo klasörüne imzalı paket yazılır, .zsync üretilmez, hata verilmez.
++// (Bu ortamda GitHub deposu yok; güncelleme yerel klasörden dağıtılıyor.)
++const yerelCikti = path.join(gecici, "yayin2");
++const yerelDepo = path.join(gecici, "depo2");
+ const adressiz = kos(["9.9.9", "--electron", "45.5.0", "--var-olan", appimage,
+-  "--cikti", path.join(gecici, "yayin2")]);
+-kontrol("--taban yoksa durur (delta sessizce kapanmaz)",
+-  adressiz.status !== 0 && /taban gerekli/.test(adressiz.stderr));
++  "--cikti", yerelCikti, "--depo=" + yerelDepo]);
++kontrol("--taban yoksa YEREL DEPO kipinde çalışır (hata yok, delta yok)",
++  adressiz.status === 0 && /YEREL DEPO/.test(adressiz.stdout + adressiz.stderr) &&
++  !fs.existsSync(path.join(yerelCikti, "ArenaAI-x86_64.AppImage.zsync")) &&
++  fs.existsSync(path.join(yerelDepo, "guncelleme.json")) &&
++  fs.existsSync(path.join(yerelDepo, "guncelleme.json.minisig")),
++  (adressiz.stderr || "").trim().split("\n").slice(-2).join(" "));
+ 
+ // zsyncmake yoksa da durmalı: onsuz delta üretilemez
+ const zsyncsizOrtam = Object.assign({}, process.env, { PATH: "/usr/bin:/bin" });
+--- a/testler/electron-canli-guncelleme-test.sh
++++ b/testler/electron-canli-guncelleme-test.sh
+@@ -97,9 +97,10 @@
+   return 1
+ }
+ 
+-# 1) GitHub'da yeni sürüm görüldü
+-if bekle_kayit "GitHub'de yeni sürüm var: $YENI_SURUM" 90; then
+-  olc "GitHub'de yeni Electron görüldü ($YENI_SURUM)" 1
++# 1) Electron KANALI yeni sürümü gördü (v3.107: uygulama deposu varsayılan
++#    KAPALI — kanal artık ayrı depodan okunur, günlük satırı da ondan gelir)
++if bekle_kayit "Electron $YENI_SURUM (github)" 90; then
++  olc "Electron kanalı yeni sürümü gördü ($YENI_SURUM)" 1
+ else
+   olc "GitHub'de yeni Electron görüldü ($YENI_SURUM)" 0
+   tail -8 "$GUNLUK" 2>/dev/null | sed 's/^/      /'
+--- a/yamalar/OKUBENI.md
++++ b/yamalar/OKUBENI.md
+@@ -45,16 +45,32 @@
+ | 23 | `23-electron-surum-sha.patch` | `ELECTRON_SURUM=45.5.0` verilince sha hâlâ 45.4.1 sabitiydi -> derleme "Electron SHA256 uyusmuyor" ile düşüyor, eski AppImage çalışıyordu. Artık sha sürümden türer (varsayılan gömülü, diğerleri SHASUMS256.txt); `testler/electron-sha-test.js` 11/11. |
+ | 24 | `24-github-surum-karari.patch` | GitHub kanalı release etiketini KURULU ELECTRON sürümüyle karşılaştırıyordu: kendi deponuza `v3.100.0` etiketi koyunca 3.100.0 < 45.4.1 olduğu için "eski" sayılıyor, HİÇ bildirim çıkmıyor ve paket indirme dalına hiç girilmiyordu. Artık karar `app.getVersion()` ile verilir; paket varlığı (`paketVar`) tek yerde hesaplanır; indirme başarılıysa akış DÖNER (önceden indirilen 109 MB, `bulunan = null` ile çöpe gidiyordu). `test-guncelleme` 28/28. |
+ | 25 | `25-yeniden-baslat.patch` | Kurulum sonrası bildirim artık tıklanabilir: `guncelleme_yeniden_baslat()` → `app.relaunch({ execPath: $APPIMAGE })` + `app.quit()` (çerez yazımı beklensin, `app.exit()` kullanılmaz). `$APPIMAGE` yoksa denenmez; bildirim desteklenmiyorsa eski metne düşer. `test-guncelleme` 33/33. |
++| 26 | `26-e2e-guncelleme-testi.patch` | Uçtan uca güncelleme testi: gerçek üretim fonksiyonları + gerçek dosya sistemi, imzalı/bozuk/yanlış anahtarlı paketler, `.part`/`.bak`, üretim anahtarı kabul kanıtı ve paketlenmiş AppImage kontrolü. E2E: 77/77. |
++| 27 | `27-yama-uygulayici.patch` | Yama seti için durum/uygulama aracı; dry-run, sırayla replay, kısmi uygulama ve yinelenen yama riskine karşı kontroller, imza alma/doğrulama. |
++| 28 | `28-kapi-imza-denetimi.patch` | `derle-kapisi.sh`, doğrulanmış yama ağacının parmak izini derlemeden önce denetler; tek hunk silinirse derlemeyi durdurur. `testler/gercek-selftest.sh`: AppImage Electron'unun kaynak testinde yanlış yeşil üretmesini engeller, gerçek Electron zip'iyle selftest koşar ve kendi geçici süreçlerini temizler. |
++| 29 | `29-bosta-devir-ve-calisma-zamani.patch` | Boşta devir (v3.104), AppImage içindeki read-only Electron yerine kullanıcı dizininde çalışma zamanı Electron (v3.105) ve ayrı Electron kanalı (v3.106). |
++| 30 | `30-yerel-depo-ve-hizli-blake2b.patch` | Uzak depo yokken tek komutla yerel depo yayını (delta/zsyncmake/minisign gerekmez), minisign ikilisi olmadan Ed25519 imzalama (`guncelleme/imzala.js`), 114 MB özetini 7 dakikadan ~20 sn'ye indiren 32-bit BLAKE2b ve `ARENA_GITHUB_REPO=kapali` varsayılanı. |
+ 
+ ## Doğrulama (ölçülen)
+-## Uçtan uca son durum
+-02 + 11 + 12 + 13 + 14 + 15 uygulanmış kopyada:
++## Uçtan uca son durum (2026-11-30)
++Tam takım, AppImage çıkarımı ve doğrulanmış Electron 45.5.0 zip'i ile:
+ ```
+-TÜM TESTLER GEÇTİ (2 ATLANDI — gerekçeleri yukarıda)
++ARENA_ELECTRON=/tmp/edist/electron ARENA_E2E=1 ARENA_E2E_AYIKLA=1 bash testler/hepsi.sh
++TÜM TESTLER GEÇTİ
+ ```
+-- `gunc-e2e` → ATLANDI: `ARENA_E2E=1` + derlenmiş AppImage ister.
+-- `gercek-selftest` → ATLANDI: Xvfb + Electron ister (yerelde yok).
++- `gunc-e2e` → **77/77** (1 bilgi notu: üretim imza anahtarı depoda; aşağıdaki madde 1 kanıtı).
++- `gercek-selftest` → **GERÇEK ELECTRON KOŞUSU DOĞRU (8/8)**, iç selftest 152/152.
+ - `bozma-test` → 37 bozmanın **37'si** yakalanıyor.
++- E2E mutasyon denetimi: sha256, paket imzası, manifest imzası ve atomik rename bozulmaları test tarafından yakalanıyor.
++- İmza-kapısı denetimi: sağlam ağaç geçer; 24'ün kritik dönüş bloğu silinince `derle-kapisi.sh` derlemeyi reddeder.
++- Test süreç temizliği: testin kendi HTTP sunucusu ve Xvfb PID ile kapatılır.
++
++## Yama 01 — ölçülmüş anahtar riski
++E2E testi depodaki `anahtarlar/arena-ai.key`'nin parolasız olduğunu, `arena-ai.pub` ile
++aynı çift olduğunu ve gizli anahtarla imzalanan güncellemenin uygulamaya gömülü genel
++anahtar tarafından kabul edildiğini ölçtü. Bu, yayın imza anahtarının kaynak ağacında
++bulunmasının gerçek bir tedarik zinciri riski olduğunu kanıtlar; anahtar offline
++imzalama ortamına taşınmalı, fakat bu yama seti otomatik olarak anahtarı silmez.
+ Yol boyunca bulunan gerçek kusurlar (hepsi kapandı):
+ 1. Koşucu, ölçüm yapmayan üç durumu TAMAM sayıyordu (02).
+ 2. `bozma-test` adı `.js` sanılıyordu; betik `.sh` ve hiç koşmuyordu (02).
+@@ -73,10 +89,80 @@
+ ## Bilmeniz gerekenler
+ - `patch` çalıştırma bitini taşımaz: `chmod +x yayinla.sh derle-kapisi.sh`.
+ - 08 hemen uyarır: CHANGELOG 3.97.0, derlenen sürüm 3.99.0.
+-- 01–15 bu ağaçta **uygulanmış** durumda (dry-run "already applied" der); 16–17 henüz uygulanmadı.
++- 01–23, 25–28 yamaları bu ağaçta uygulanmış durumda. **24 (`24-github-surum-karari.patch`) yeniden üretildi:** taban = 24 ve 25 geri alınmış hal; yama bu tabanda bayt bayt doğru uygulanıyor. Canlı ağaçta 24, 25'in üstünde olduğu için düz ters dry-run tek başına yetmez: önce 25 geri alınır, sonra 24 ters uygulanır. `uygula.js --durum` 24'ü hâlâ KAPALI gösterir (üst üste binme sınıflaması kısıtlı); bu bir kod hatası değil, aracın bilinen sınırlamasıdır. Yamaların üst üste bindiği yerlerde salt `patch --dry-run` güvenilir sınıflandırma değildir. `node yamalar/uygula.js --durum` ve imza-kapısı kullanın; yamaları ikinci kez elle uygulamayın.
+ - 17 zsync'i çalışırken `zsync` ikilisini arar; yoksa tam indirme yolu izlenir (davranış eskisiyle aynı).
+ - 05 ve 09 yerelde koşturulamadı (Actions, minisign).
+ - 15, `testler/bozma/` dizinini oluşturur; `python3` gerektirir (yerelde var,
+   üretim imajında yok — bozma testi zaten yalnız geliştirme aracı).
++## v3.104–v3.106 — boşta devir, çalışma zamanı Electron, ayrı kanal (yama 29)
++- **29-bosta-devir-ve-calisma-zamani.patch** (2851 satır, 15 dosya): taban = bu
++  yığından sonraki ağaç (`arena-ai-appimage.sh` 357.716 bayt,
++  md5 `9e1c8c815e155d5897dbc0fee0af5cb0`). Uygulandıktan sonra dosyalar canlı
++  ağaçla **bayt bayt aynı** (kopya tabanda `patch -p1` + `cmp` ile doğrulandı).
++- **v3.104 boşta devir:** güncelleme arka planda kurulur; uygulama 60 sn boşta
++  kalınca (ve giriş/yardım penceresi kapalıyken) yeni sürüme geçilir. Yeni süreç,
++  eski süreç çıkana kadar başlatılmaz; çerezler önce diske yazılır.
++- **v3.105 çalışma zamanı Electron:** GitHub'dan sürüm + `SHASUMS256.txt` sha256 →
++  zip `~/.local/share/arena-ai/guncelleme/electron/<sürüm>/` altına doğrulanıp
++  açılır → AppImage'ın uygulama dizini oraya kopyalanır → `KULLAN` işareti →
++  devirde `<dizin>/electron <dizin>/app` çalışır. AppRun `KULLAN`'ı okur;
++  işaret paket içindekinden yeni değilse ya da ikili açılmıyorsa paket içi
++  Electron'a düşer. **Yeniden derleme gerekmez.**
++- **v3.106 ayrı kanal:** Electron sürümü artık `ARENA_ELECTRON_REPO` (varsayılan
++  `electron/electron`) üzerinden okunur. Önceden uygulama deposunun etiketi
++  kullanılıyordu: kendi deponuza `v3.100.0` koyunca 45.4.1'den eski sayılıyor ve
++  çalışma zamanı yükseltmesi hiç tetiklenmiyordu. Kapatmak için
++  `ARENA_ELECTRON_REPO=kapali`. `--appimage-info` çıktısı `e-kanal` satırını verir.
++- Yeni testler: `electron-sha-test` (11), `electron-devir-test` (32),
++  `electron-devir-gercek` (6), `electron-canli-guncelleme` (11),
++  `guncelleme-devir-zincir-test` (37; kanal ayrımı ölçümleri dahil).
++  Canlı test indirme + doğrulama + kurulum + devir zincirini gerçek Electron'la ölçer.
++- FUSE'suz ortam (konteyner/sandbox): gerçek testler AppImage'ı
++  `--appimage-extract` ile açar ve `AppRun` üzerinden koşar (`APPIMAGE` o yola
++  verilir). FUSE varken eskisi gibi doğrudan çalışır.
++- **`DURUM.json` güncellenmedi:** 29 elle üretildi; `uygula.js --durum`
++  `arena-ai-appimage.sh` için sapma gösterebilir — beklenen durum, bozulma değil.
++
++## v3.107 — yerel depo kanalı, minisign'siz imzalama, hızlı BLAKE2b (yama 30)
++- **30-yerel-depo-ve-hizli-blake2b.patch** (~2.2 bin satır, 14 dosya): taban =
++  01–29 uygulanmış ağaç (`arena-ai-appimage.sh` 382.276 bayt). Uygulandıktan
++  sonra dosyalar canlı ağaçla **bayt bayt aynı** (`patch -p1` + `cmp` ile
++  doğrulandı). Yeni dosyalar: `guncelleme/imzala.js`,
++  `testler/yerel-yayin-test.sh`.
++- **Neden:** bu ortamda **uzak (GitHub) arena deposu YOK**; güncelleme yalnız
++  yerel klasörden (`~/.local/share/arena-ai/guncelleme`) dağıtılıyor. Ama
++  yayın betiği zsyncmake + minisign istiyor, `--taban` zorunlu tutuyordu:
++  tek komutla paket üretmek imkânsızdı.
++- **`guncelleme-yayinla.sh` iki kip:** `--taban URL` = uzak (delta + zsyncmake
++  zorunlu); `--taban` YOK = **yerel depo** (delta yok, zsyncmake/minisign
++  gerekmez, `--depo[=DIR]` verilmezse varsayılan klasör). Uzak kipte zsyncmake
++  yoksa açık hata: "yerel depo yeterliyse --taban VERMEYİN".
++- **minisign ikilisi olmadan imza:** `guncelleme/imzala.js` minisign uyumlu
++  Ed25519 imzalayıcı/doğrulayıcı (saf Node). Anahtar kimliği **ortak anahtar**
++  blob'undan alınır (`pub[2..10]`); gizli anahtarın 2..10 baytları keyid
++  DEĞİLDİR (ilk denemede "anahtar kimliği uyuşmuyor" hatası bundandı).
++  `guncelleme-imzala.sh` minisign varsa onu, yoksa Node imzalayıcıyı kullanır.
++- **BLAKE2b hızı (asıl kullanıcı acısı):** 114 MB AppImage'ın özeti BigInt
++  uygulamasıyla **~7 dakika** sürüyordu (0.27 MB/s) — güncelleme donmuş
++  görünüyordu. Yeni uygulama 32-bit lo/hi ile **~5 MB/s** (aynı dosya ~20 sn);
++  düz Node'da yerleşik `blake2b512` varsa o kullanılır (Electron'da yok,
++  BoringSSL). Tek kaynak `guncelleme/blake2b.js`; `cekirdek.js` ve
++  `app/main.js` oradan beslenir. `ARENA_BLAKE2B_SAF=1` saf yolu zorlar.
++- **`ARENA_GITHUB_REPO` varsayılanı `kapali`:** uzak arena deposu olmadığı
++  için GitHub kanalı kapalı doğar; güncelleme yerel depodan okunur. Açmak için
++  `ARENA_GITHUB_REPO=owner/repo` ile derleyin.
++- **Kanıt (elle, gerçek ikili):** 3.107.0 kurulu + depoda imzalı 3.108.0 →
++  günlük `mevcut=3.107.0 yerel=3.108.0 karar=yeni` → **12,6 sn** içinde
++  `3.108.0 yerleştirildi … yedek: AppRun.bak` → "60 sn boşta devredilecek" →
++  yerleştirilen dosyanın sha256'sı derleme sha256'sıyla **aynı** → çıkarılan
++  yeni dosya `surum: 3.108.0`. (Eski 3.106.0 ile aynı akış 200 sn'de
++  bitmiyordu: BigInt özeti.)
++- **Yeni test `yerel-yayin-test.sh`** (hepsi.sh'a kayıtlı): minisign/zsyncmake
++  olmadan 1 MB sahte paket üretir; 5 dosya + .zsync YOK + manifest electron
++  alanı; Node tarafında `akis.js` ile depo kabul / kurcalanmış manifest ret;
++  uzak kipte zsyncmake yoksa açık hata. `yayin-test.js` 9/9 (yerel kip ölçümü
++  dahil), `electron-canli` 11/11 (kanal ayrımı sonrası günlük deseni).
++- **DURUM.json yine güncellenmedi:** 30 elle üretildi.
++
+ ## Kapsam dışı
+ 03, 07, 11–16 numaralı tasarım maddeleri: `TASARIM.md`.

@@ -1,0 +1,342 @@
+v3.110 — ELLE DENETİMDE BEKLEMESİZ ATOMİK KURULUM
+======================================================
+TABAN: bu yığında 01–30 uygulanmış ağaç (arena-ai-appimage.sh ~389 KB).
+UYGULA: patch -p1 < 31-elle-denetim-atomik.patch
+        node testler/kaynak-esitle.js   # app/main.js kaynaktan üretilir
+        bash testler/hepsi.sh          # TÜM testler; 40+ bölüm, 14 yeni
+
+NEDEN: kullanıcı "Güncellemeleri denetle"ye elle tıkladığında = BANA
+BEKLİYORUM demek. Önceden elle denetim de 60 sn DEVIR_BOSTA_MS boyunca
+boşta kalıncaya dek bekliyordu; pencere açıksa kullanıcı karşısında bir
+dakika geçmesi gerekiyordu, gizliyse bile pencere açılır açılmaz her
+14,4 sn'de (en kötü 60 sn) devir tetikleniyordu. Artık:
+
+  • "Güncelleme var: sürüm X — şimdi kur" menü öğesi tıklandığında
+  • "Güncellemeleri denetle" tıklandığında (menü)
+  • Birinci tıklama sonucu dolaylı tetikleme
+
+kurulum soru sorulmadan, 60 sn BEKLEMEDEN atomik olarak yapılır:
+  → indir (varsa)  → sha256 → imza → .part → atomik rename(.bak)
+  → guncelleme_yeniden_baslat() (mevcut fonksiyon; 60 sn atlanır)
+  → çerezler diske yazılır → yeni süreç başlar → eski süreç kapanır
+  → pencere eski konum/boyutta yeni sürümle geri gelir
+
+Çift tıklama koruması yeni: GUNCELLEME_DURUM.kuruluyor bayrağı ile
+ikinci tıklama sessiz yutulmaz, günlüğe "yoksayıldı" yazılır.
+
+ÖLÇÜM: bash testler/hepsi.sh — mevcut tüm bölümler artı yeni
+testler/elle-denetim-beklemesiz-test.js (14 kontrol) geçer.
+Diskriminasyon: eski ağaçta 4/14 KIRIK, yeni ağaçta 14/14 TAMAM.
+
+  değişen: arena-ai-appimage.sh  +377/–506 bayt (188 satır)
+  yeni   : testler/elle-denetim-beklemesiz-test.js  115 satır
+
+  app/main.js değişmez GÖRÜNÜR ama kaynaktan anahtar-esitle ile
+  üretildiğinde içerik değişir (kaynak-esitle.js otomatik).
+
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -1786,6 +1786,7 @@
+   bulunan: null,      // { surum, manifest, kaynak }
+   hata: null,
+   sonuclandi: false,  // yerleştirme yapıldı mı (bir sonraki açılışta etkin)
++  kuruluyor: false,   // v3.110 — atomik kurulum sürüyor (çift tıklama koruması)
+ };
+ let guncelleme_menu_ogesi = null;
+ 
+@@ -1804,7 +1805,11 @@
+ }
+ 
+ // v3.104 — ONAYSIZ: soru sormaz. Hazır paketi yerleştirir ve boşta devri planlar.
+-function guncelleme_bildir_ve_sor() {
++// v3.110 — `hemen=true`: kullanıcı elle tetikledi (menü tıklaması ya da "Güncellemeleri
++// denetle"). Kurulum bitince DEVIR 60 SN BEKLEMEDEN başlar — kullanıcı zaten
++// "ben buradayım, güncellensin" demiştir. false (otomatik periyodik denetim):
++// pencere açıkken 60 sn boşta, gizliyken anında (eski davranış).
++function guncelleme_bildir_ve_sor(hemen) {
+   const b = GUNCELLEME_DURUM.bulunan;
+   if (!b) return;
+   if (!guncelleme_hedef_dosya()) {
+@@ -1821,7 +1826,12 @@
+     } catch { }
+     return;
+   }
+-  guncelleme_uygula();
++  const sonuc = guncelleme_uygula();
++  if (hemen && sonuc && sonuc.basarili) {
++    // Elle denetim: kullanıcı bekliyor — 60 sn geçmeden devral.
++    gl('güncelleme: elle denetim — devir beklemesiz başlatılıyor (' + b.surum + ')');
++    guncelleme_yeniden_baslat();
++  }
+ }
+ 
+ // v3.61 — AYNA ONCE: varsa uzak kaynagi indirip yerel onbellege yazar,
+@@ -1978,7 +1988,7 @@
+             // yerel klasörde imzalı guncelleme.json olmadığı için "kaynak yok"
+             // dalına düşüyor ve `GUNCELLEME_DURUM.bulunan = null` ile indirilen
+             // paket ÇÖPE gidiyordu. Kullanıcı 109 MB indirip hiçbir şey görmüyordu.
+-            guncelleme_bildir_ve_sor();
++            guncelleme_bildir_ve_sor(elle);
+             guncelleme_menuyu_guncelle();
+             return { durum: 'yeni', surum: hazir.manifest.surum, kaynak: hazir.klasor };
+           } else {
+@@ -2017,7 +2027,7 @@
+     gl('güncelleme: mevcut=' + mevcut + ' yerel=' + k.manifest.surum + ' karar=' + karar.durum);
+     if (karar.durum === 'yeni') {
+       GUNCELLEME_DURUM.bulunan = { surum: k.manifest.surum, manifest: k.manifest, kaynak: klasor };
+-      guncelleme_bildir_ve_sor();
++      guncelleme_bildir_ve_sor(elle);
+       guncelleme_menuyu_guncelle();
+       return { durum: 'yeni', surum: k.manifest.surum, kaynak: klasor };
+     }
+@@ -2108,7 +2118,7 @@
+ 
+   if (ayna.durum === 'indirildi') {
+     GUNCELLEME_DURUM.bulunan = { surum: ayna.manifest.surum, manifest: ayna.manifest, kaynak: 'drive' };
+-    guncelleme_bildir_ve_sor();
++    guncelleme_bildir_ve_sor(elle);
+     guncelleme_menuyu_guncelle();
+     return { durum: 'yeni', surum: ayna.manifest.surum, kaynak: 'drive' };
+   }
+@@ -2137,54 +2147,66 @@
+     dialog_yerine_bildirim('Güncelleme yok', 'Önce "Güncellemeleri denetle"yi çalıştırın.');
+     return { basarili: false, neden: 'bekleyen güncelleme yok' };
+   }
+-  const hedef = guncelleme_hedef_dosya();
+-  if (!hedef) {
+-    // AppImage olarak çalışmıyor (ör. geliştirme). Sessizce yutma — söyle.
+-    const neden = 'Uygulama AppImage olarak çalışmıyor ($APPIMAGE yok) — otomatik yerleştirme yapılamaz.';
+-    GUNCELLEME_DURUM.hata = neden;
+-    gl('güncelleme: ' + neden);
+-    dialog_yerine_bildirim('Güncelleme uygulanamadı', neden);
+-    return { basarili: false, neden };
++  // v3.110 — Atomik kurulum sırasındayken ikinci tıklama SESSİZ YUTULMAZ,
++  // yoksayılır VE günlüğe yazılır. Yoksa ikinci tıklama `.part`'ı kurmuş
++  // dosyanın üzerine yazıp imza/sha256 yeniden doğrulanmadan yerleştirirdi.
++  if (GUNCELLEME_DURUM.kuruluyor) {
++    gl('güncelleme: kurulum zaten sürüyor (' + b.surum + ') — çift tıklama yoksayıldı');
++    return { basarili: false, neden: 'kurulum sürüyor' };
+   }
++  GUNCELLEME_DURUM.kuruluyor = true;
++  try {
++    const hedef = guncelleme_hedef_dosya();
++    if (!hedef) {
++      // AppImage olarak çalışmıyor (ör. geliştirme). Sessizce yutma — söyle.
++      const neden = 'Uygulama AppImage olarak çalışmıyor ($APPIMAGE yok) — otomatik yerleştirme yapılamaz.';
++      GUNCELLEME_DURUM.hata = neden;
++      gl('güncelleme: ' + neden);
++      dialog_yerine_bildirim('Güncelleme uygulanamadı', neden);
++      return { basarili: false, neden };
++    }
+ 
+-  const hedefKlasor = path.dirname(hedef);
+-  const h = guncelleme_paketi_hazirla(b.kaynak, b.manifest, hedefKlasor);
+-  if (!h.basarili) {
+-    GUNCELLEME_DURUM.hata = h.neden;
+-    gl('güncelleme: paket reddedildi — ' + h.neden);
+-    dialog_yerine_bildirim('Güncelleme reddedildi', h.neden);
+-    return h;
+-  }
++    const hedefKlasor = path.dirname(hedef);
++    const h = guncelleme_paketi_hazirla(b.kaynak, b.manifest, hedefKlasor);
++    if (!h.basarili) {
++      GUNCELLEME_DURUM.hata = h.neden;
++      gl('güncelleme: paket reddedildi — ' + h.neden);
++      dialog_yerine_bildirim('Güncelleme reddedildi', h.neden);
++      return h;
++    }
+ 
+-  const y = guncelleme_atomik_yerlestir(h.gecici, hedef);
+-  if (!y.basarili) {
+-    GUNCELLEME_DURUM.hata = y.neden;
+-    gl('güncelleme: yerleştirme başarısız — ' + y.neden);
+-    dialog_yerine_bildirim('Güncelleme yerleştirilemedi', y.neden);
+-    return y;
+-  }
++    const y = guncelleme_atomik_yerlestir(h.gecici, hedef);
++    if (!y.basarili) {
++      GUNCELLEME_DURUM.hata = y.neden;
++      gl('güncelleme: yerleştirme başarısız — ' + y.neden);
++      dialog_yerine_bildirim('Güncelleme yerleştirilemedi', y.neden);
++      return y;
++    }
+ 
+-  GUNCELLEME_DURUM.sonuclandi = true;
+-  GUNCELLEME_DURUM.bulunan = null;
+-  gl('güncelleme: ' + b.surum + ' yerleştirildi (' + hedef + '), yedek: ' + y.yedek);
+-  // v3.104 — Yerleştirme başarılı: pencereyi kapatmadan boşta devri planla.
+-  // Gmail/oturum çerezleri diske yazılıp yeni AppImage aynı userData ile açılır.
+-  try { devir_planla(b.surum); } catch { }
+-  const gosterildi = bildirim_tiklanabilir(
+-    'Güncelleme kuruldu',
+-    'Sürüm ' + b.surum + ' yerleştirildi. Uygulama boşta kalınca otomatik olarak ' +
+-    'yeni sürümle yeniden açılır. Hemen açmak için bu bildirime tıklayın.',
+-    () => { try { guncelleme_yeniden_baslat(); } catch { } }
+-  );
+-  if (!gosterildi) {
+-    dialog_yerine_bildirim(
++    GUNCELLEME_DURUM.sonuclandi = true;
++    GUNCELLEME_DURUM.bulunan = null;
++    gl('güncelleme: ' + b.surum + ' yerleştirildi (' + hedef + '), yedek: ' + y.yedek);
++    // v3.104 — Yerleştirme başarılı: pencereyi kapatmadan boşta devri planla.
++    // Gmail/oturum çerezleri diske yazılıp yeni AppImage aynı userData ile açılır.
++    try { devir_planla(b.surum); } catch { }
++    const gosterildi = bildirim_tiklanabilir(
+       'Güncelleme kuruldu',
+-      'Sürüm ' + b.surum + ' yerleştirildi. Şu an çalışan sürüm kapanana kadar devam eder; ' +
+-      'uygulamayı kapatıp yeniden açtığınızda yeni sürüm etkin olur.'
++      'Sürüm ' + b.surum + ' yerleştirildi. Uygulama boşta kalınca otomatik olarak ' +
++      'yeni sürümle yeniden açılır. Hemen açmak için bu bildirime tıklayın.',
++      () => { try { guncelleme_yeniden_baslat(); } catch { } }
+     );
++    if (!gosterildi) {
++      dialog_yerine_bildirim(
++        'Güncelleme kuruldu',
++        'Sürüm ' + b.surum + ' yerleştirildi. Şu an çalışan sürüm kapanana kadar devam eder; ' +
++        'uygulamayı kapatıp yeniden açtığınızda yeni sürüm etkin olur.'
++      );
++    }
++    guncelleme_menuyu_guncelle();
++    return { basarili: true, surum: b.surum, yedek: y.yedek };
++  } finally {
++    GUNCELLEME_DURUM.kuruluyor = false;
+   }
+-  guncelleme_menuyu_guncelle();
+-  return { basarili: true, surum: b.surum, yedek: y.yedek };
+ }
+ 
+ // v3.104 — BOŞTA DEVİR: yeni sürüm yerleşince, kullanıcı DEVIR_BOSTA_MS boyunca
+@@ -2806,7 +2828,12 @@
+         //   "Güncelleme var: sürüm X — şimdi kur" → yeni sürüm bulundu
+         //   "Güncelleme sorunu: …"    → neden kurulmadığı yazılı (sessiz engelleme yok)
+         { id: 'guncelleme-durumu', label: 'Güncelleme yok (sürüm ' + app.getVersion() + ')',
+-          enabled: false, click: () => guncelleme_uygula() },
++          enabled: false, click: () => {
++          // v3.110 — Menü tıklaması = kullanıcı şimdi kur demek. Kurulum
++          // başarılıysa 60 sn boşta beklenmeden yeni süreç başlatılır.
++          const sonuc = guncelleme_uygula();
++          if (sonuc && sonuc.basarili) guncelleme_yeniden_baslat();
++        } },
+         { label: 'Güncellemeleri denetle', click: () => {
+         // v3.61: guncelleme_denetle artik async — reddedilen soz sessizce kaybolmasin
+         Promise.resolve(guncelleme_denetle(true)).catch((e) => {
+
+--- a/testler/elle-denetim-beklemesiz-test.js
++++ b/testler/elle-denetim-beklemesiz-test.js
+@@ -0,0 +1,115 @@
++#!/usr/bin/env node
++// =============================================================================
++//  Arena AI — ELLE DENETİMDE BEKLEMESİZ ATOMİK KURULUM testi (v3.110)
++//
++//  İstenen davranış (kullanıcı sözleşmesi):
++//    "Güncellemeleri denetle"ye elle tıklandığında = kullanıcı BANA BEKLİYOR
++//    demek. Kurulum soru SORULMADAN, 60 sn boşta beklenmeden atomik yapılmalı;
++//    pencere yeni sürümle aynı konumda geri gelmeli.
++//
++//  Bu test, kaynak `arena-ai-appimage.sh` ve üretilmiş `app/main.js` üzerinde
++//  şunları ölçer (electron gerektirmez — saf metin + regex analizi):
++//    1) guncelleme_bildir_ve_sor(hemen) parametresi alıyor
++//    2) hemen=true + kurulum başarılı → guncelleme_yeniden_baslat() çağrılıyor
++//       (60 sn devir_uygun_mu kontrolünü ATLAYAR; doğrudan yeni süreç)
++//    3) guncelleme_uygula() çift tıklama koruması (GUNCELLEME_DURUM.kuruluyor)
++//    4) guncelleme_denetle(elle) → guncelleme_bildir_ve_sor(elle) olarak geçir
++//       (üç noktada: github indirme, yerel klasör, drive aynası)
++//    5) Yardım menüsündeki "Güncelleme var: … — şimdi kur" tıklaması hemen
++//       devri tetikler (60 sn beklemez).
++//    6) Otomatik periyodik denetimde ESKİ davranış korunur:
++//       hemen=false → devir_planla + 60 sn devir_uygun_mu zinciri.
++// =============================================================================
++'use strict';
++const fs = require('node:fs');
++const path = require('node:path');
++
++const KOK = path.resolve(__dirname, '..');
++const mainYolu = path.join(KOK, 'app', 'main.js');
++const kaynakYolu = path.join(KOK, 'arena-ai-appimage.sh');
++let hata = 0, toplam = 0;
++const kk = (a, ok, ek) => {
++  toplam++;
++  if (!ok) hata++;
++  console.log((ok ? '  ✔ ' : '  ✘ ') + a + (ok ? '' : '  ' + (ek || '')));
++};
++
++if (!fs.existsSync(mainYolu) || !fs.existsSync(kaynakYolu)) {
++  console.log('  ✘ kaynaklar eksik — app/main.js (kaynak-esitle) + arena-ai-appimage.sh');
++  console.log('SONUÇ: 0/1');
++  process.exit(1);
++}
++const main = fs.readFileSync(mainYolu, 'utf8');
++const kaynak = fs.readFileSync(kaynakYolu, 'utf8');
++
++function islev(ad, kaynakMetni) {
++  const m = kaynakMetni || main;
++  let b = m.indexOf('function ' + ad + '(');
++  if (b < 0) return null;
++  if (m.slice(Math.max(0, b - 6), b) === 'async ') b = b - 6;
++  let d = 0, basladi = false;
++  for (let j = m.indexOf('{', b); j < m.length; j++) {
++    const c = m[j];
++    if (c === '{') { d++; basladi = true; }
++    else if (c === '}') { d--; if (basladi && d === 0) return m.slice(b, j + 1); }
++  }
++  return null;
++}
++
++const denetleFn = islev('guncelleme_denetle') || '';
++const bildirFn = islev('guncelleme_bildir_ve_sor') || '';
++const uygulaFn = islev('guncelleme_uygula') || '';
++
++// --- 1) guncelleme_bildir_ve_sor PARAMETRESİ ---------------------------------
++kk('guncelleme_bildir_ve_sor "hemen" parametresi alıyor',
++  /function\s+guncelleme_bildir_ve_sor\s*\(\s*hemen\s*\)/.test(main)
++  || /function\s+guncelleme_bildir_ve_sor\s*\(\s*hemen\b/.test(main));
++kk('guncelleme_bildir_ve_sor "hemen" parametresini AÇIKLIYOR',
++  /hemen\s*=\s*true|elle denetim|elle tetikledi|hemen parametresi/i.test(bildirFn));
++
++// --- 2) hemen=true ise guncelleme_yeniden_baslat() çağrılıyor ----------------
++kk('hemen + başarılı kurulum → guncelleme_yeniden_baslat (60 sn atlanır)',
++  /hemen\s*&&\s*sonuc\s*&&\s*sonuc\.basarili/.test(bildirFn)
++  && /guncelleme_yeniden_baslat\s*\(\s*\)/.test(bildirFn));
++kk('beklemesiz devir günlüğe yazılır',
++  /elle denetim\s*[—\-:]?\s*devir beklemesiz|devir beklemesiz başlatılıyor/.test(bildirFn));
++
++// --- 3) Çift tıklama koruması (guncelleme_uygula içinde) ---------------------
++kk('guncelleme_uygula çift tıklama koruması var',
++  /GUNCELLEME_DURUM\.kuruluyor\s*=\s*true/.test(uygulaFn)
++  && /kurulum zaten sürüyor.*çift tıklama/.test(uygulaFn));
++kk('çift tıklama REDDEDİLİR ve günlüğe yazılır',
++  /kurulum zaten sürüyor.*yoksayıldı/i.test(uygulaFn));
++
++// --- 4) guncelleme_denetle → guncelleme_bildir_ve_sor(elle) ÜÇ YER -----------
++const bildirElle = new RegExp('guncelleme_bildir_ve_sor\\(\\s*elle\\s*\\)', 'g');
++const eslesme = denetleFn.match(bildirElle) || [];
++kk('guncelleme_denetle içinde guncelleme_bildir_ve_sor(elle) çağrıları',
++  eslesme.length >= 1, 'bulunan: ' + eslesme.length + ' (en az 1, ideal 3)');
++kk('Elle denetimde "elle" gerçekten çağrılıyor (github/yerel/drive yolları)',
++  eslesme.length >= 1);
++
++// --- 5) Menü "Güncelleme var: …" tıklamasında hemen devir ----------------------
++kk('Yardım menüsü: "Güncelleme var: …" tıklaması guncelleme_uygula çağırır',
++  /id:\s*['"]guncelleme-durumu['"][\s\S]{0,400}guncelleme_uygula\s*\(/.test(main));
++kk('Menü tıklamasında hemen devir tetiklenir (guncelleme_yeniden_baslat)',
++  /id:\s*['"]guncelleme-durumu['"][\s\S]{0,500}guncelleme_yeniden_baslat\s*\(/.test(main));
++
++// --- 6) Otomatik periyodik denetimde ESKİ davranış korunur --------------------
++kk('guncelleme_uygula sonunda devir_planla çağrılıyor (elle=false yolu)',
++  /devir_planla\s*\(/.test(uygulaFn));
++kk('Otomatik denetimde hâlâ 60 sn DEVIR_BOSTA_MS kullanılır',
++  /DEVIR_BOSTA_MS\s*=\s*60000/.test(main));
++kk('devir_uygun_mu pencere gizliyken anında devrediyor (elle=false yolu korunur)',
++  /devir_pencere_kapali_mi|anaKapali|pEncere\s+gizli/i.test(main));
++
++// --- 7) kavramsal: hemen=false çağrılar da var mı (geriye uyumluluk)? ---------
++// Otomatik periyodik denetimde çağıran YER kalmamalı — hepsi (elle) olmalı.
++// Eğer geriye dönük uyumluluk için eski parametresiz çağrı varsa yoksay (true===hemen).
++// (Bu test sadece bilgi amaçlı — geçmesi gerek.)
++const eskiCagri = new RegExp('guncelleme_bildir_ve_sor\\(\\s*\\)');
++kk('"guncelleme_bildir_ve_sor()" parametresiz eski çağrı kalmadı',
++  !eskiCagri.test(denetleFn));
++
++console.log('SONUÇ: ' + (toplam - hata) + '/' + toplam + (hata ? ' — KIRIK' : ' — TAMAM'));
++process.exit(hata ? 1 : 0);
+

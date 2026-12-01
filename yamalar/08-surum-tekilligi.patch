@@ -1,0 +1,22 @@
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -26,4 +26,6 @@
+ ELECTRON_SURUM="${ELECTRON_SURUM:-45.4.1}"
+-BETIK_SURUM="3.98.0"
+-if [ -z "${SURUM:-}" ]; then SURUM=3.98.0; fi
++# v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
++BETIK_SURUM="3.98.0"
++SURUM_VARSAYILAN="$BETIK_SURUM"
++if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
+ ELECTRON_SHA256="${ELECTRON_SHA256:-e1d077c7a087d7e344350ea0c5cd2b7dc5af3d9bf7979474f38e0fc1a560b875}"
+@@ -95,2 +95,10 @@
+ fi
++# v3.98 — BELGE KAYMASI DENETİMİ: CHANGELOG'un en üst sürümü derlenen
++# sürümden ayrışırsa yüksek sesle uyar (sessiz kayma yasak).
++if [ -f "$BETIK_DIZINI/CHANGELOG.md" ]; then
++    CHANGELOG_SURUM="$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' "$BETIK_DIZINI/CHANGELOG.md" | head -1)"
++    if [ -n "$CHANGELOG_SURUM" ] && [ "$CHANGELOG_SURUM" != "$SURUM" ]; then
++        uyari "CHANGELOG en ust surumu ($CHANGELOG_SURUM) ile derlenen surum ($SURUM) farkli"
++    fi
++fi
+ # v3.53 — GUNCELLEME IMZA ANAHTARI (minisign GENEL anahtar).

@@ -1,0 +1,9 @@
+--- a/testler/surum-test.js
++++ b/testler/surum-test.js
+@@ -28 +28,5 @@
+-kk('SURUM değişkeni tanımlı (varsayılan 3.97.0)', /SURUM=3\.97\.0/.test(icerik));
++// v3.99 — sürüm BEKLENTİSİ SABİT YAZILMAZ. Burada 3.97.0 yazıyordu; betik
++// 3.98.0'a çıkınca test kırıldı ve kimse fark etmedi (eski koşucu TAMAM dedi).
++const vs = (icerik.match(/^BETIK_SURUM="([^"]+)"/m) || [])[1] || '';
++kk('SURUM değişkeni tanımlı (varsayılan ' + vs + ')',
++  vs !== '' && (icerik.includes('SURUM=' + vs) || icerik.includes('SURUM="$SURUM_VARSAYILAN"')), '(beklenen ' + vs + ')');

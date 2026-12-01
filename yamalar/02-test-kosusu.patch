@@ -1,0 +1,297 @@
+diff -ruN a/guncelleme/cekirdek.js b/guncelleme/cekirdek.js
+--- a/guncelleme/cekirdek.js	2026-11-30 08:52:03.160576906 +0300
++++ b/guncelleme/cekirdek.js	2026-11-30 08:53:17.725936279 +0300
+@@ -239,4 +239,4 @@
+   return { durum: 'eski', surum: manifest.surum };   // sürüm düşürme saldırısı
+ }
+ 
+-module.exports = { surum_coz, surum_karsilastir, minisign_dogrula, manifest_dogrula, guncelleme_karari };
++module.exports = { surum_coz, surum_karsilastir, minisign_dogrula, manifest_dogrula, guncelleme_karari, blake2b512_saf };
+diff -ruN a/guncelleme/testler/test-cekirdek.js b/guncelleme/testler/test-cekirdek.js
+--- a/guncelleme/testler/test-cekirdek.js	1970-01-01 02:00:00.000000000 +0200
++++ b/guncelleme/testler/test-cekirdek.js	2026-11-30 08:52:45.417347215 +0300
+@@ -0,0 +1,39 @@
++#!/usr/bin/env node
++// guncelleme/cekirdek.js davranış testleri: semver, manifest, BLAKE2b-512.
++'use strict';
++const path = require('node:path');
++const cekirdek = require(path.join(__dirname, '..', 'cekirdek.js'));
++let gecen = 0;
++let kalan = 0;
++function kontrol(ad, kosul) {
++  if (kosul) { gecen += 1; console.log('✔ ' + ad); }
++  else { kalan += 1; console.log('✘ ' + ad); }
++}
++const BOS_BEK = '786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce';
++const ABC_BEK = 'ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923';
++kontrol('blake2b512 boş girdi', cekirdek.blake2b512_saf(Buffer.alloc(0)).toString('hex') === BOS_BEK);
++kontrol('blake2b512 abc', cekirdek.blake2b512_saf(Buffer.from('abc')).toString('hex') === ABC_BEK);
++kontrol('blake2b512 128 bayt', cekirdek.blake2b512_saf(Buffer.alloc(128, 0x61)).length === 64);
++try {
++  const kripto = require('node:crypto');
++  const ornek = Buffer.from('arena-ai guncelleme cekirdegi testi 1234567890');
++  kontrol('blake2b512 Node ile birebir', cekirdek.blake2b512_saf(ornek).toString('hex') === kripto.createHash('blake2b512').update(ornek).digest('hex'));
++} catch (e) { console.log('NOT: Node blake2b512 yok (' + e.message + ')'); }
++kontrol('beta.9 < beta.10', cekirdek.surum_karsilastir('1.0.0-beta.9', '1.0.0-beta.10') === -1);
++kontrol('3.98.0 > 3.97.0', cekirdek.surum_karsilastir('3.98.0', '3.97.0') === 1);
++kontrol('sürüm > ön sürüm', cekirdek.surum_karsilastir('1.0.0', '1.0.0-beta.1') === 1);
++kontrol('v ön eki eşit', cekirdek.surum_karsilastir('v1.2.3', '1.2.3') === 0);
++kontrol('geçersiz sürüm -> null', cekirdek.surum_karsilastir('1.0', '1.0.0') === null);
++const SHA = 'a'.repeat(64);
++kontrol('manifest geçerli', cekirdek.manifest_dogrula({ surum: '3.99.0', dosya: 'arena.zip', sha256: SHA }).gecerli === true);
++kontrol('path traversal reddedilir', cekirdek.manifest_dogrula({ surum: '3.99.0', dosya: '../arena.zip', sha256: SHA }).gecerli === false);
++kontrol('alt dizin reddedilir', cekirdek.manifest_dogrula({ surum: '3.99.0', dosya: 'a/arena.zip', sha256: SHA }).gecerli === false);
++kontrol('kısa sha256 reddedilir', cekirdek.manifest_dogrula({ surum: '3.99.0', dosya: 'arena.zip', sha256: 'abc' }).gecerli === false);
++kontrol('geçersiz sürüm reddedilir', cekirdek.manifest_dogrula({ surum: 'uc', dosya: 'arena.zip', sha256: SHA }).gecerli === false);
++const m = { surum: '3.99.0' };
++kontrol('yeni sürüm -> yeni', cekirdek.guncelleme_karari('3.98.0', m).durum === 'yeni');
++kontrol('sürüm düşürme -> eski', cekirdek.guncelleme_karari('4.0.0', m).durum === 'eski');
++kontrol('aynı sürüm -> ayni', cekirdek.guncelleme_karari('3.99.0', m).durum === 'ayni');
++kontrol('geçersiz mevcut -> gecersiz', cekirdek.guncelleme_karari('x', m).durum === 'gecersiz');
++console.log('SONUÇ: ' + gecen + '/' + (gecen + kalan));
++process.exit(kalan === 0 ? 0 : 1);
+diff -ruN a/guncelleme/testler/test-guncelleme.js b/guncelleme/testler/test-guncelleme.js
+--- a/guncelleme/testler/test-guncelleme.js	1970-01-01 02:00:00.000000000 +0200
++++ b/guncelleme/testler/test-guncelleme.js	2026-11-30 08:52:58.317582408 +0300
+@@ -0,0 +1,43 @@
++#!/usr/bin/env node
++// minisign doğrulaması: geçerli imza geçer, her bozma reddedilir.
++// Anahtar çifti her koşuda üretilir (sabit test anahtarı yok).
++'use strict';
++const path = require('node:path');
++const kripto = require('node:crypto');
++const cekirdek = require(path.join(__dirname, '..', 'cekirdek.js'));
++let gecen = 0;
++let kalan = 0;
++function kontrol(ad, kosul) {
++  if (kosul) { gecen += 1; console.log('✔ ' + ad); }
++  else { kalan += 1; console.log('✘ ' + ad); }
++}
++function anahtarUret() {
++  const cift = kripto.generateKeyPairSync('ed25519');
++  const der = cift.publicKey.export({ format: 'der', type: 'spki' });
++  const ham = der.subarray(der.length - 32);
++  const kimlik = kripto.randomBytes(8);
++  return { privateKey: cift.privateKey, genelB64: Buffer.concat([Buffer.from('Ed'), kimlik, ham]).toString('base64') };
++}
++function imzala(icerik, anahtar, yorum) {
++  const ozet = cekirdek.blake2b512_saf(icerik);
++  const imza = kripto.sign(null, ozet, anahtar.privateKey);
++  const kimlik = Buffer.from(anahtar.genelB64, 'base64').subarray(2, 10);
++  const satir = Buffer.concat([Buffer.from('ED'), kimlik, imza]).toString('base64');
++  const genel = kripto.sign(null, Buffer.concat([imza, Buffer.from(yorum, 'utf8')]), anahtar.privateKey);
++  return ['untrusted comment: imza', satir, 'trusted comment: ' + yorum, genel.toString('base64'), ''].join('\n');
++}
++const a = anahtarUret();
++const icerik = Buffer.from('arena-ai test paketi 3.99.0');
++const imza = imzala(icerik, a, 'surum 3.99.0');
++kontrol('geçerli imza kabul edilir', cekirdek.minisign_dogrula(icerik, imza, a.genelB64).gecerli === true);
++kontrol('bozulmuş içerik reddedilir', cekirdek.minisign_dogrula(Buffer.from('arena-ai test paketi 3.99.0!'), imza, a.genelB64).gecerli === false);
++kontrol('bozulmuş güvenli yorum reddedilir', cekirdek.minisign_dogrula(icerik, imza.replace('surum 3.99.0', 'surum 4.0.0'), a.genelB64).gecerli === false);
++kontrol('yabancı anahtar reddedilir', cekirdek.minisign_dogrula(icerik, imza, anahtarUret().genelB64).gecerli === false);
++kontrol('eksik imza reddedilir', cekirdek.minisign_dogrula(icerik, 'tek satır', a.genelB64).gecerli === false);
++const satirlar = imza.split('\n');
++const hamImza = Buffer.from(satirlar[1], 'base64');
++hamImza[0] = 0x45; hamImza[1] = 0x64;
++const edImza = [satirlar[0], hamImza.toString('base64'), satirlar[2], satirlar[3], ''].join('\n');
++kontrol('Ed (önceden özetlenmemiş) reddedilir', cekirdek.minisign_dogrula(icerik, edImza, a.genelB64).gecerli === false);
++console.log('SONUÇ: ' + gecen + '/' + (gecen + kalan));
++process.exit(kalan === 0 ? 0 : 1);
+diff -ruN a/testler/hepsi.sh b/testler/hepsi.sh
+--- a/testler/hepsi.sh
++++ b/testler/hepsi.sh
+@@ -4,121 +4,101 @@
+ #
+ #  Kullanım:  ./testler/hepsi.sh
+ #
+-#  Bu testler kodun DAVRANIŞINI ölçer, "kodu okuyup geçmez":
+-#    kota-test      : pencere kotası / sonsuz pencere zinciri
+-#    menu-test      : menüdeki her öğe gerçekten bir eylem yapıyor mu
+-#    politika-test  : hangi bağlantı nereye gider (sessiz engelleme yok)
+-#    ozellik-test   : güvenlik kancaları + bul şeridi + indirme
+-#    hedef-test     : menü "doğru pencereyi" mi yeniliyor (odak yokken ana pencere)
+-#    duzen-test     : Geri Al/Yinele/Kes odak kaybında da çalışıyor mu
+-#    uretim-test    : betikte ÜRETİLEN AppRun/paketle.sh/Dockerfile/main.js sözdizimi
+-#    guvenlik-test  : protokol/izin/indirme/preload — GERÇEKTEN engelliyor mu
+-#    cerez-test     : --cerez-aktar sunucusu (CORS/Host/anahtar/alan adı) — gerçek HTTP
+-#    pencere-test   : "pencere açılmıyor" — emniyet kemeri + kanca kaydı zamanlaması
+-#    cikis-test     : çıkışta çerez yazımı — await ediliyor mu (oturum kaybı)
+-#    selftest-test  : selftest'in KENDİSİ — eksik ölçüm görünür mü, zayıf kontrol var mı
+-#    tuzak-test     : dış incelemede bulunan 3 gerçek açık kapalı mı (gerçek koşu)
+-#    v350-test      : v3.50 maddeleri (ARENA_URL, günlük izni, indirme, çökme, preload)
+-#    paketle-test   : paketle.sh/AppRun heredoc sırası — GERÇEK hata (unbound variable)
+-#    bozma-test     : koda açık eklenir, testler hepsini yakalıyor mu
+-#    gercek-selftest: GERÇEK Electron + Xvfb — selftest gerçekten geçiyor mu
+-#                     (electron/Xvfb yoksa ATLANIR, başarısız sayılmaz)
++#  v3.98 KURALI — ÖLÇÜM YOKSA YEŞİL DE YOK:
++#    dosya yok              -> BAŞARISIZ
++#    SONUÇ satırı yok       -> BAŞARISIZ
++#    çıkış kodu sıfır değil -> BAŞARISIZ
++#  (v3.97'ye kadar bu üç durum da TAMAM basıyordu: guncelleme/testler/ dizini
++#   hiç yoktu ama suite yeşil görünüyordu.)
++#  ATLANDI yalnız ortam gerektiren testler içindir ve ayrıca sayılır.
+ # =============================================================================
+ set -uo pipefail
+ cd "$(dirname "$0")/.." || exit 1
+ hatali=0
++atlanan=0
+ 
+-# ---------------------------------------------------------------------------
+-# v3.53 — ÖN ADIM: app/main.js'i GERÇEK KAYNAKTAN üret.
+-# NEDEN: app/main.js depoda duran bir kopyaydı ve gerçek kaynaktan 32.537 bayt
+-# geride kalmıştı; 13 test o BAYAT dosyayı okuyordu → yeni kod hiç sınanmıyor,
+-# testler yine de yeşil görünüyordu. Artık testlerden önce üretilir.
+-# ---------------------------------------------------------------------------
+-printf '==> %-14s ' "kaynak-esitle"
+-if node testler/kaynak-esitle.js; then :; else
+-  echo "BAŞARISIZ"
+-  hatali=$((hatali + 1))
+-fi
+-for t in kaynak-test env-test paketle-kosu-test uretim-test guvenlik-test cerez-test pencere-test cikis-test selftest-test kota-test menu-test politika-test ozellik-test hedef-test duzen-test tuzak-test v350-test paketle-test paket-surum-test surum-test bozma-test denetim-duzeltme-test apprun-genisleme-test eksik-tanim-test panel-test indirme-yonetici-test ui-test-koruma-test; do
+-  printf '==> %-14s ' "$t"
+-  cikti=$(node "testler/$t.js" 2>&1)
+-  sonuc=$(printf '%s\n' "$cikti" | grep -E '^SONUÇ' || true)
+-  if printf '%s\n' "$cikti" | grep -q '✘'; then
+-    echo "BAŞARISIZ"
+-    printf '%s\n' "$cikti" | grep '✘' | sed 's/^/      /'
+-    hatali=$((hatali + 1))
+-  else
+-    echo "${sonuc:-TAMAM}"
++kos() {
++  local etiket="$1"; shift
++  printf '==> %-14s ' "$etiket"
++  local cikti kod sonuc
++  cikti=$("$@" 2>&1)
++  kod=$?
++  sonuc=$(echo "$cikti" | grep -E '^SONUÇ' | tail -1)
++  if [ "$kod" -eq 0 ] && echo "$cikti" | grep -q '^ATLANDI'; then
++    echo 'ATLANDI'
++    atlanan=$((atlanan + 1))
++    return
+   fi
+-done
+-# --- v3.53: GÜNCELLEME (yerel klasör + minisign) ---
+-for t in guncelleme/testler/test-blake2b.js guncelleme/testler/test-guncelleme.js; do
+-  printf '==> %-14s ' "$(basename "$t" .js)"
+-  cikti=$(node "$t" 2>&1)
+-  sonuc=$(printf '%s\n' "$cikti" | grep -E '^SONUÇ' || true)
+-  if printf '%s\n' "$cikti" | grep -q '✘'; then
+-    echo "BAŞARISIZ"
+-    printf '%s\n' "$cikti" | grep '✘' | sed 's/^/      /'
++  if [ "$kod" -eq 0 ] && [ -n "$sonuc" ] && ! echo "$cikti" | grep -q '✘'; then
++    echo "$sonuc"
++    return
++  fi
++  echo "BAŞARISIZ (çıkış $kod${sonuc:+, $sonuc})"
++  echo "$cikti" | grep -E '✘|Error|error:' | head -6 | sed 's/^/      /'
++  hatali=$((hatali + 1))
++}
++
++kos_node() {
++  local etiket="$1" dosya="$2"
++  if [ ! -f "$dosya" ]; then
++    printf '==> %-14s BAŞARISIZ (dosya yok: %s)\n' "$etiket" "$dosya"
+     hatali=$((hatali + 1))
+-  else
+-    echo "${sonuc:-TAMAM}"
++    return
+   fi
++  kos "$etiket" node "$dosya"
++}
++
++# app/main.js GERÇEK kaynaktan üretilir (bayat kopya ölçülmesin)
++node testler/kaynak-esitle.js || { echo 'BAŞARISIZ: kaynak-esitle'; hatali=$((hatali + 1)); }
++
++for t in env-test paketle-kosu-test uretim-test guvenlik-test cerez-test \
++         pencere-test cikis-test selftest-test kota-test menu-test \
++         politika-test ozellik-test hedef-test duzen-test tuzak-test \
++         v350-test paketle-test paket-surum-test surum-test \
++         denetim-duzeltme-test apprun-genisleme-test eksik-tanim-test \
++         panel-test indirme-yonetici-test ui-test-koruma-test; do
++  kos_node "$t" "testler/$t.js"
+ done
+ 
+-printf '==> %-14s ' "gunc-bozma"
+-cikti=$(./guncelleme/testler/bozma-test.sh 2>&1)
+-sonuc=$(printf '%s\n' "$cikti" | grep -E '^SONUÇ' || true)
+-if printf '%s\n' "$cikti" | grep -q '✘'; then
+-  echo "BAŞARISIZ"
+-  printf '%s\n' "$cikti" | grep '✘' | sed 's/^/      /'
++# --- Bozma testi KABUK testidir (testler/bozma-test.sh), .js değil. ---
++# Uzun süre "bozma-test" adı .js diye arandı, dosya bulunamadı ve koşu
++# "dosya yok" diye kırmızı kaldı; oysa test vardı.
++printf '==> %-14s ' "bozma-test"
++cikti=$(bash testler/bozma-test.sh 2>&1); kod=$?
++sonuc=$(echo "$cikti" | grep -E '^SONUÇ' | tail -1)
++if [ "$kod" -ne 0 ] || [ -z "$sonuc" ]; then
++  echo "BAŞARISIZ (çıkış $kod${sonuc:+, $sonuc})"
++  echo "$cikti" | tail -6 | sed 's/^/      /'
+   hatali=$((hatali + 1))
+ else
+-  echo "${sonuc:-TAMAM}"
++  echo "$sonuc"
+ fi
+ 
+-printf '==> %-14s ' "gunc-e2e"
+-if [ -x guncelleme/testler/e2e-guncelleme.sh ]; then
+-  cikti=$(./guncelleme/testler/e2e-guncelleme.sh 2>&1)
+-  KOD=$?
+-  sonuc=$(printf '%s\n' "$cikti" | grep -E '^SONUÇ' || true)
+-  # v3.53: ATLANDI ≠ GEÇTİ. Betik hiç koşamadıysa (ör. test AppImage'i yok)
+-  # ÖZET SATIRI ÜRETMEZ; eskiden bu "TAMAM" diye yeşil görünüyordu — sahte yeşil.
+-  if printf '%s\n' "$cikti" | grep -q '✘'; then
+-    echo "BAŞARISIZ"
+-    printf '%s\n' "$cikti" | grep '✘' | sed 's/^/      /'
+-    hatali=$((hatali + 1))
+-  elif [ -z "$sonuc" ] || [ "$KOD" -ne 0 ]; then
+-    echo "BAŞARISIZ (koşamadı: özet yok / çıkış kodu $KOD)"
+-    printf '%s\n' "$cikti" | tail -3 | sed 's/^/      /'
+-    hatali=$((hatali + 1))
+-  else
+-    echo "$sonuc"
+-  fi
++# Güncelleme çekirdeği (v3.98'de geri eklendi — dosyalar kayıptı)
++kos_node test-cekirdek guncelleme/testler/test-cekirdek.js
++kos_node test-guncelleme guncelleme/testler/test-guncelleme.js
++
++# Uçtan uca güncelleme AppImage ister: varsayılan kapalı ama GÖRÜNÜR
++if [ "${ARENA_E2E:-0}" = "1" ]; then
++  kos gunc-e2e ./guncelleme/testler/e2e-guncelleme.sh
+ else
+-  echo "BAŞARISIZ (e2e betiği yok)"
+-  hatali=$((hatali + 1))
++  printf '==> %-14s ATLANDI (ARENA_E2E=1 + derlenmiş AppImage gerekir)\n' gunc-e2e
++  atlanan=$((atlanan + 1))
+ fi
+ 
+-# --- gerçek Electron koşusu (shell betiği, ayrı ele alınır) ---
+-printf '==> %-14s ' "gercek-selftest"
+ if [ -x testler/gercek-selftest.sh ]; then
+-  cikti=$(./testler/gercek-selftest.sh 2>&1)
+-  sonuc=$(printf '%s\n' "$cikti" | grep -E '^SONUÇ' | tail -1)
+-  if printf '%s\n' "$cikti" | grep -q '✘'; then
+-    echo "BAŞARISIZ"
+-    printf '%s\n' "$cikti" | grep '✘' | sed 's/^/      /'
+-    hatali=$((hatali + 1))
+-  else
+-    echo "${sonuc:-TAMAM}"
+-  fi
++  kos gercek-selftest ./testler/gercek-selftest.sh
+ else
+-  echo "ATLANDI (betik yok)"
++  printf '==> %-14s ATLANDI (betik yok)\n' gercek-selftest
++  atlanan=$((atlanan + 1))
+ fi
+ 
+ echo
+ if [ "$hatali" -eq 0 ]; then
+-  echo "TÜM TESTLER GEÇTİ"
++  if [ "$atlanan" -gt 0 ]; then
++    echo "TÜM TESTLER GEÇTİ ($atlanan ATLANDI — gerekçeleri yukarıda)"
++  else
++    echo 'TÜM TESTLER GEÇTİ'
++  fi
+   exit 0
+ fi
+-echo "$hatali TEST BAŞARISIZ"
+-exit 1

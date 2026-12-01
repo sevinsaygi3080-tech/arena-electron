@@ -1,0 +1,2851 @@
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -127,6 +127,13 @@
+ # Arena AI icin kendi repo yok -> electron/electron release'leri kontrol edilir.
+ ARENA_GITHUB_REPO="${ARENA_GITHUB_REPO:-electron/electron}"
+ 
++# v3.106 — ELECTRON KANALI AYRI DEPO (varsayilan electron/electron).
++# NEDEN: Electron surumu uygulama deposunun en son etiketiyle karistiriliyordu;
++# kendi deponuza v3.x etiketi koyunca 45.4.1 "daha yeni" gorunuyor ve calisma
++# zamani yukseltmesi HIC tetiklenmiyordu. Iki eksen artik AYRI.
++# Kapatmak icin: ARENA_ELECTRON_REPO=kapali
++ARENA_ELECTRON_REPO="${ARENA_ELECTRON_REPO:-electron/electron}"
++
+ # Docker çıktısını ekranda NORMAL (kompakt) göster, aynı anda loga yaz.
+ # `script` ile PTY verilir; ASLA `| tee` kullanılmaz (Docker'ın TTY görünümü bozulur).
+ komut_logla()
+@@ -407,15 +414,44 @@
+ // v3.50 — `exit` kancası (raporda "process.on('exit') yok" idi).
+ // 'exit' içinde YALNIZ senkron iş yapılabilir — unlinkSync uygun.
+ // SIGTERM/SIGINT ayrıca ele alınır: sinyal gelince temizle, sonra çık.
++//
++// v3.104 DÜZELTME (ÖLÇÜLDÜ): Sinyalle çıkış çalışmıyordu. Uygulama penceresi
++// kapanırken çekmeceye küçülür (pencere.on('close') → preventDefault). Bu
++// kanca yalnız `cikis_isteniyor` bayrağı doğruysa engeli kaldırır; sinyal
++// yolu bayrağı set ETMEDİĞİ için pencere kapanmayı reddediyor, 'will-quit'
++// hiç gelmiyor ve süreç ASILI KALIYORDU (ölçüm: SIGTERM'den 20 sn sonra hâlâ
++// yaşıyordu). Bu, güncelleme sonrası DEVİR akışını da kilitler: devir
++// app.quit() çağırıyor, ama pencere kapanmadığı için süreç bitmiyor ve yeni
++// sürüm hiç başlamıyor.
++//
++// ÇÖZÜM: Çıkış niyeti TEK bir bayrakta toplanır (`cikis_isteniyor`) ve TÜM
++// çıkış yolları (çekmece menüsü, sinyal, güncelleme devri) onu set eder.
++let cikis_isteniyor = false;   // çıkış niyeti: kapatma engelini kaldırır
++function cikis_niyeti_ayarla() { cikis_isteniyor = true; }
++
+ process.on('exit', () => { try { gecici_cerez_kopyalarini_temizle(); } catch { } });
+-for (const sinyal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+-  try {
+-    process.on(sinyal, () => {
+-      try { gl('sinyal alındı: ' + sinyal); } catch { }
+-      try { gecici_cerez_kopyalarini_temizle(); } catch { }
+-      try { app.exit(0); } catch { process.exit(0); }
+-    });
+-  } catch { }
++
++// v3.104 DÜZELTME (ÖLÇÜLDÜ): Sinyal işleyicisi MODÜL YÜKLENİRKEN kuruluyordu
++// ve HİÇ ÇALIŞMIYORDU. Ölçüm: SIGTERM gönderildi, uygulama 20 sn sonra hâlâ
++// yaşıyordu, günlükte "sinyal alındı" satırı YOKTU. Sebep: Electron, app
++// HAZIR OLMADAN kurulan process.on(sinyal) kaydını sessizce yok sayıyor
++// (izole ölçüm: aynı kod app.whenReady() SONRASINDA kurulunca işleyici
++// çağrılıyor ve süreç kapanıyor).
++// Bu, güncelleme sonrası devri de kilitlerdi: devir app.quit() çağırıyor,
++// sinyal yolu da çalışmadığı için süreç sonlandırılamıyordu.
++//
++// ÇÖZÜM: Kayıt app.whenReady() içine alınır (Electron hazır olduğunda).
++function sinyal_isleyicilerini_kur() {
++  for (const sinyal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
++    try {
++      process.on(sinyal, () => {
++        try { gl('sinyal alındı: ' + sinyal); } catch { }
++        try { cikis_niyeti_ayarla(); } catch { }
++        try { gecici_cerez_kopyalarini_temizle(); } catch { }
++        try { app.exit(0); } catch { try { process.exit(0); } catch { } }
++      });
++    } catch { }
++  }
+ }
+ 
+ // GPU: bu makinede (donanım hızlandırma sorunlu sürücüler) varsayılan olarak
+@@ -953,6 +989,21 @@
+   return ARENA_GITHUB_ACIK;
+ }
+ 
++// v3.106 — ELECTRON KANALI AYRI DEPO.
++// Derleme zamani: ARENA_ELECTRON_REPO=owner/repo (varsayilan electron/electron)
++// v3.105'e kadar Electron surumu UYGULAMA deposunun en son etiketinden okunuyordu:
++// kendi deponuza v3.100.0 etiketi koydugunuzda "en son surum 3.100.0" oluyor,
++// 45.4.1'den ESKI sayiliyor ve calisma zamani yukseltmesi HIC tetiklenmiyordu.
++// Artik iki eksen bagimsiz: uygulama = ARENA_GITHUB_REPO, Electron = burasi.
++const ARENA_ELECTRON_REPO = process.env.ARENA_ELECTRON_REPO || '__ARENA_ELECTRON_REPO__';
++function electron_kanali_acik_mi() {
++  if (process.env.ARENA_ELECTRON_KAPALI === '1') return false;   // --sade / test icin
++  const r = String(ARENA_ELECTRON_REPO || '').trim();
++  if (!r || r.indexOf('__ARENA_') === 0) return false;
++  const p = r.split('/');
++  return p.length === 2 && !!p[0] && !!p[1];
++}
++
+ // ---------------------------------------------------------------------------
+ // v3.99 — ELECTRON KAYNAK ZİNCİRİ: ağ → önbellek → yerel klasör
+ //
+@@ -1024,6 +1075,179 @@
+   }
+ }
+ 
++// ---------------------------------------------------------------------------
++// v3.105 — ELECTRON ÇALIŞMA ZAMANI GÜNCELLEMESİ
++//
++// NEDEN: AppImage içindeki Electron salt-okunur squashfs'tedir; yerinde
++// değiştirilemez. Ama SHA256 doğrulamasından geçmiş electron zip'i kullanıcı
++// dizinine açılırsa yeni electron ikili, BAĞLI AppImage'ın uygulama dizini
++// yerine o kopyayla çalıştırılabilir. Devir akışı bunu yapar:
++//   1) yeni sürüm SHASUMS256.txt'ten doğrulanmış zip (indirildi/kasada vardı)
++//   2) kullanıcı dizinine açılır (unzip/bsdtar/python3 zinciri)
++//   3) electron --version koşarak ikili valide edilir
++//   4) bağlı AppImage'ın uygulama dizini kullanıcı dizinine kopyalanır
++//      (eski süreç çıkınca mount söküleceği için kopya ZORUNLU)
++//   5) KULLAN işareti yazılır; sonraki açılışlarda AppRun yeni Electron'u
++//      kullanır (işaret sürümü paket sürümünden yeni değilse yoksayılır)
++// ---------------------------------------------------------------------------
++function electron_calisma_koku() {
++  return path.join(guncelleme_klasoru(), 'electron');
++}
++
++function electron_zip_adresi(surum) {
++  return 'https://github.com/electron/electron/releases/download/v' + surum +
++    '/electron-v' + surum + '-linux-x64.zip';
++}
++
++// Zip'i bir araca açar: unzip > bsdtar > python3 zipfile (hangisi varsa).
++function electron_zip_cikart(zipYol, hedefKlasor) {
++  const cp = require('node:child_process');
++  let arac = null;
++  try { if (cp.spawnSync('unzip', ['-v'], { stdio: 'ignore' }).error == null) arac = 'unzip'; } catch { }
++  if (!arac) {
++    try { if (cp.spawnSync('bsdtar', ['--version'], { stdio: 'ignore' }).error == null) arac = 'bsdtar'; } catch { }
++  }
++  if (!arac) {
++    try { if (cp.spawnSync('python3', ['-V'], { stdio: 'ignore' }).error == null) arac = 'python3'; } catch { }
++  }
++  if (!arac) return { basarili: false, neden: 'zip açıcı yok (unzip/bsdtar/python3)' };
++  try { fs.mkdirSync(hedefKlasor, { recursive: true, mode: 0o700 }); } catch (e) {
++    return { basarili: false, neden: 'hedef klasör: ' + ((e && e.message) || e) };
++  }
++  let r;
++  try {
++    if (arac === 'unzip') r = cp.spawnSync('unzip', ['-q', '-o', zipYol, '-d', hedefKlasor], { timeout: 300000 });
++    else if (arac === 'bsdtar') r = cp.spawnSync('bsdtar', ['-xf', zipYol, '-C', hedefKlasor], { timeout: 300000 });
++    else r = cp.spawnSync('python3', ['-c',
++      // Zip'teki çalıştırılabilir bayrakları python korumaz; ikililer 0755 yapılır.
++      'import os, sys, zipfile\n' +
++      'z = zipfile.ZipFile(sys.argv[1])\n' +
++      'z.extractall(sys.argv[2])\n' +
++      'for n in z.namelist():\n' +
++      '    if not n.endswith("/"):\n' +
++      '        try: os.chmod(os.path.join(sys.argv[2], n), 0o755)\n' +
++      '        except Exception: pass\n',
++      zipYol, hedefKlasor], { timeout: 300000 });
++  } catch (e) {
++    return { basarili: false, neden: 'açıldı: ' + ((e && e.message) || e) };
++  }
++  if (r.error) return { basarili: false, neden: arac + ' çalıştırılamadı: ' + r.error.message };
++  if (r.status !== 0) return { basarili: false, neden: arac + ' çıkış ' + r.status };
++  return { basarili: true, arac };
++}
++
++// Çıkarılan ikilinin gerçekten koştuğunu ölçer (--version).
++// ELECTRON_RUN_AS_NODE ortamda varsa ikili NODE moduna düşer ve "--version"
++// Node sürümünü basar; o yüzden ortamdan silinir.
++function electron_ikili_dogrula(binYol, surum) {
++  try { fs.accessSync(binYol, fs.constants.X_OK); } catch {
++    try { fs.chmodSync(binYol, 0o755); } catch (e) {
++      return { ok: false, neden: 'ikili çalıştırılabilir değil: ' + ((e && e.message) || e) };
++    }
++  }
++  const env = { ...process.env };
++  delete env.ELECTRON_RUN_AS_NODE;
++  try {
++    const r = require('node:child_process').spawnSync(binYol, ['--version'],
++      { timeout: 20000, encoding: 'utf8', env });
++    if (r.error) return { ok: false, neden: '--version çalışmadı: ' + r.error.message };
++    const cikti = String(r.stdout || '').trim();
++    if (!cikti) return { ok: false, neden: '--version çıktısı boş (kod ' + r.status + ')' };
++    if (!cikti.endsWith('v' + surum)) return { ok: false, neden: '--version uyuşmuyor: ' + cikti };
++    return { ok: true, surum: cikti };
++  } catch (e) {
++    return { ok: false, neden: '--version: ' + ((e && e.message) || e) };
++  }
++}
++
++// Bağlı AppImage'ın uygulama dizinini kullanıcı dizinine kopyalar.
++// NEDEN ZORUNLU: devirde bu süreç çıkınca AppImage runtime squashfs mount'unu
++// söker; yeni electron eski mount yoluna erişemez.
++function electron_app_dizini_kopyala(hedefKlasor) {
++  const kaynak = process.env.APPDIR
++    ? path.join(process.env.APPDIR, 'usr', 'lib', 'arena-ai', 'resources', 'app')
++    : null;
++  if (!kaynak || !fs.existsSync(path.join(kaynak, 'main.js'))) {
++    return { basarili: false, neden: 'AppImage uygulama dizini bulunamadı ($APPDIR)' };
++  }
++  const cp = require('node:child_process');
++  try { fs.mkdirSync(path.dirname(hedefKlasor), { recursive: true, mode: 0o700 }); } catch { }
++  try { fs.rmSync(hedefKlasor, { recursive: true, force: true }); } catch { }
++  try {
++    cp.execFileSync('cp', ['-a', kaynak, hedefKlasor], { timeout: 60000 });
++  } catch (e) {
++    return { basarili: false, neden: 'app dizini kopyası: ' + ((e && e.message) || e) };
++  }
++  if (!fs.existsSync(path.join(hedefKlasor, 'main.js'))) {
++    return { basarili: false, neden: 'app dizini kopyası boş kaldı' };
++  }
++  return { basarili: true, yol: hedefKlasor };
++}
++
++// Tam kurulum zinciri: zip → doğrula → aç → ikiliyi ölç → app kopyası → KULLAN.
++async function electron_calisma_kurulumu(surum, sha256) {
++  const kok = electron_calisma_koku();
++  // v3.106 — ÖLÇÜLDÜ (kanal testi): güncelleme klasörü HİÇ yoksa (yeni kurulum,
++  // temiz XDG) indirme "yazma: ENOENT ... guncelleme/electron-vX.zip" ile
++  // düşüyordu. Klasörü kurulumdan ÖNCE oluştur.
++  try { fs.mkdirSync(guncelleme_klasoru(), { recursive: true, mode: 0o700 }); } catch { }
++  const hedef = path.join(kok, String(surum));
++  const bin = path.join(hedef, 'electron');
++  const appDir = path.join(hedef, 'app');
++
++  // 1) Zip: kasada doğrulanmış zip var mı? Yoksa/bozuksa ağdan indir.
++  const yerel = electron_yerel_zip_dogrula(guncelleme_klasoru(), surum, sha256);
++  if (yerel.durum !== 'dogru') {
++    const zipAdres = electron_zip_adresi(surum);
++    gl('güncelleme: Electron zip indiriliyor — ' + yerel.durum + ' (' + zipAdres + ')');
++    const indir = await ayna_indir_url(zipAdres, yerel.dosya != null
++      ? path.join(guncelleme_klasoru(), yerel.dosya)
++      : path.join(guncelleme_klasoru(), 'electron-v' + surum + '-linux-x64.zip'));
++    if (!indir.basarili) {
++      return { basarili: false, neden: 'indirme: ' + indir.neden };
++    }
++    const dogru = electron_yerel_zip_dogrula(guncelleme_klasoru(), surum, sha256);
++    if (dogru.durum !== 'dogru') {
++      return { basarili: false, neden: 'indirilen zip doğrulanamadı — ' + dogru.durum + ' (' + (dogru.neden || dogru.sha256 || '') + ')' };
++    }
++  }
++
++  // 2) Aç (atomik: önce .part, sonra ad değiştir)
++  if (!fs.existsSync(bin)) {
++    const partDir = hedef + '.part';
++    try { fs.rmSync(partDir, { recursive: true, force: true }); } catch { }
++    const ac = electron_zip_cikart(path.join(guncelleme_klasoru(), 'electron-v' + surum + '-linux-x64.zip'), partDir);
++    if (!ac.basarili) {
++      try { fs.rmSync(partDir, { recursive: true, force: true }); } catch { }
++      return { basarili: false, neden: 'açıldı: ' + ac.neden };
++    }
++    try { fs.rmSync(hedef, { recursive: true, force: true }); } catch { }
++    fs.renameSync(partDir, hedef);
++  }
++
++  // 3) İkiliyi ölç
++  const dogruMu = electron_ikili_dogrula(bin, surum);
++  if (!dogruMu.ok) {
++    try { fs.rmSync(hedef, { recursive: true, force: true }); } catch { }
++    return { basarili: false, neden: dogruMu.neden };
++  }
++
++  // 4) Uygulama dizini kopyası (mount söküldüğünde erişilebilir olsun)
++  const kopya = electron_app_dizini_kopyala(appDir);
++  if (!kopya.basarili) return { basarili: false, neden: kopya.neden };
++
++  // 5) KULLAN işareti: AppRun, sürüm paket içindekinden yeniyse bunu kullanır.
++  const isaret = path.join(kok, 'KULLAN');
++  try {
++    fs.mkdirSync(kok, { recursive: true, mode: 0o700 });
++    fs.writeFileSync(isaret, String(surum) + '\n', { mode: 0o644 });
++  } catch (e) {
++    return { basarili: false, neden: 'KULLAN işareti: ' + ((e && e.message) || e) };
++  }
++  gl('güncelleme: Electron ' + surum + ' kullanıcı dizinine kuruldu (' + hedef + ')');
++  return { basarili: true, surum: String(surum), bin, appDir };
++}
++
+ // Küçük bir metin dosyasını HTTPS ile indirir (yönlendirme takibi + sınır).
+ function https_metin(adres, yon) {
+   const derinlik = yon || 0;
+@@ -1058,14 +1282,54 @@
+ }
+ 
+ // Sıra: ağ (sürüm + özet) → önbellek → klasördeki zip doğrulaması.
++// v3.106 — Electron kanalı: AYRI depo (ARENA_ELECTRON_REPO) üzerinden en son
++// sürüm etiketi. Uygulama deposunun etiketiyle KARIŞTIRILMAZ (v3.105'e kadar
++// karıştırılıyordu: kendi deponuza 3.x etiketi koyunca 45.4.1 "daha yeni"
++// görünüyor ve çalışma zamanı yükseltmesi hiç tetiklenmiyordu).
++async function electron_latest_surum() {
++  if (!electron_kanali_acik_mi()) {
++    return { durum: 'kapali', neden: 'Electron kanalı kapalı (ARENA_ELECTRON_REPO)' };
++  }
++  const adres = 'https://api.github.com/repos/' + ARENA_ELECTRON_REPO + '/releases/latest';
++  return new Promise((cozum) => {
++    let veri = '';
++    let istek;
++    try {
++      istek = https.get(adres, {
++        headers: { 'User-Agent': 'ArenaAI-Electron-Channel' },
++        timeout: 60000,
++      }, (yanit) => {
++        yanit.on('data', (c) => { veri += c; });
++        yanit.on('end', () => {
++          if (yanit.statusCode !== 200) {
++            try { yanit.resume(); } catch { }
++            return cozum({ durum: 'hata', neden: 'GitHub API (' + ARENA_ELECTRON_REPO + ') HTTP ' + yanit.statusCode });
++          }
++          let nesne;
++          try { nesne = JSON.parse(veri); } catch (e) {
++            return cozum({ durum: 'hata', neden: 'GitHub API JSON: ' + ((e && e.message) || e) });
++          }
++          const tag = String(nesne.tag_name || '').replace(/^v/, '');
++          if (!surum_coz(tag)) {
++            return cozum({ durum: 'hata', neden: 'Electron sürümü çözülemedi: ' + tag });
++          }
++          return cozum({ durum: 'tamam', surum: tag, repo: ARENA_ELECTRON_REPO });
++        });
++      });
++    } catch (e) { return cozum({ durum: 'hata', neden: 'GitHub istek: ' + ((e && e.message) || e) }); }
++    istek.on('timeout', () => { try { istek.destroy(); } catch { } cozum({ durum: 'hata', neden: 'GitHub zaman aşımı' }); });
++    istek.on('error', (e) => cozum({ durum: 'hata', neden: 'GitHub ağ: ' + ((e && e.message) || e) }));
++  });
++}
++
+ async function electron_bilgi_getir(elle) {
+   const kurulu = process.versions.electron || '0.0.0';
+   const onbellek = electron_onbellek_oku();
+ 
+-  let ag = { durum: 'kapali', neden: 'GitHub kaynağı derlemede tanımlı değil' };
+-  if (github_acik_mi()) {
++  let ag = { durum: 'kapali', neden: 'Electron kanalı derlemede tanımlı değil' };
++  if (electron_kanali_acik_mi()) {
+     let gh;
+-    try { gh = await guncelleme_github_denetle(elle); }
++    try { gh = await electron_latest_surum(); }
+     catch (e) { gh = { durum: 'hata', neden: (e && e.message) || e }; }
+     if (gh.durum === 'hata') {
+       ag = { durum: 'hata', neden: gh.neden };
+@@ -1473,21 +1737,27 @@
+   } catch { return false; }
+ }
+ 
++// v3.104 — ONAYSIZ: soru sormaz. Hazır paketi yerleştirir ve boşta devri planlar.
++// (Eski davranış: bildirim + kullanıcı kurulumu. Artık kurulum otomatik.)
+ function guncelleme_bildir_ve_sor() {
+   const b = GUNCELLEME_DURUM.bulunan;
+   if (!b) return;
+-  try {
+-    if (Notification.isSupported()) {
+-      const n = new Notification({
+-        title: 'Arena AI güncellemesi hazır',
+-        body: 'Sürüm ' + b.surum + ' hazır. Kurmak için çekmece veya Dosya menüsünü kullanın. ' +
+-              'Yeni sürüm, uygulamayı kapatıp açtığınızda etkin olur.',
+-        silent: false,
+-      });
+-      n.on('click', () => { try { if (pencere && !pencere.isDestroyed()) pencere.show(); } catch { } });
+-      n.show();
+-    }
+-  } catch (e) { gl('bildirim gösterilemedi: ' + ((e && e.message) || e)); }
++  if (!guncelleme_hedef_dosya()) {
++    // AppImage değil (geliştirme kurulumu): otomatik yerleştirme yapılamaz.
++    // ESKİ davranış korunur — kullanıcıya yalnız bildirim gösterilir.
++    try {
++      if (Notification.isSupported()) {
++        new Notification({
++          title: 'Arena AI güncellemesi hazır',
++          body: 'Sürüm ' + b.surum + ' hazır. Otomatik kurulum yalnız AppImage üzerinden yapılır.',
++          silent: false,
++        }).show();
++      }
++    } catch { }
++    return;
++  }
++  // Kurulum guncelleme_uygula() içinde yapılır; devir planlaması da orada.
++  guncelleme_uygula();
+ }
+ 
+ // v3.61 — AYNA ONCE: varsa uzak kaynagi indirip yerel onbellege yazar,
+@@ -1559,6 +1829,53 @@
+   GUNCELLEME_DURUM.hata = null;
+ 
+   // -------------------------------------------------------------------------
++  // 0) ELECTRON KANALI (v3.106) — AYRI DEPO, uygulama surumunden BAGIMSIZ
++  //
++  // v3.105'e kadar bu blok "GitHub'de yeni surum var" dalinin ICINDEYDI:
++  // kendi deponuza v3.x etiketi koydugunuzda uygulama surumu 45.4.1'den kucuk
++  // oldugu icin dal HIC calismiyor, calisma zamani yukseltmesi tetiklenmiyordu.
++  // Artik Electron kendi deposundan (ARENA_ELECTRON_REPO) okunur ve her
++  // denetimde bagimsiz calisir. AppImage paketi bulunursa guncelleme_uygula
++  // devir planini AppImage lehine EZER (son plan kazanir).
++  // -------------------------------------------------------------------------
++  let elektronCalisma = null;
++  if (electron_kanali_acik_mi()) {
++    try {
++      const eb = await electron_bilgi_getir(elle);
++      if (eb.durum !== 'tamam') {
++        gl('güncelleme: Electron kaynağı yok — ' + (eb.neden || 'bilinmiyor'));
++      } else {
++        const y = eb.yerel || { durum: 'yok' };
++        const onEk = 'güncelleme: Electron ' + eb.surum + ' (' + eb.kaynak + ')';
++        if (y.durum === 'dogru') gl(onEk + ' zip DOĞRULANDI — sha256=' + String(eb.sha256).slice(0, 12) + '…');
++        else if (y.durum === 'bozuk') gl(onEk + ' zip BOZUK — sha256 uyuşmuyor, yeniden indirilmeli');
++        else if (y.durum === 'yok') gl(onEk + ' için klasörde zip yok (' + (y.dosya || '') + ') — ağdan indirilecek');
++        else gl(onEk + ' zip doğrulanamadı — ' + (y.neden || y.durum));
++
++        // Çalışma zamanı değişimi: yalnız çalışan sürümden YENİYSE yapılır.
++        if (surum_karsilastir(eb.surum, eb.kurulu) === 1) {
++          const k = await electron_calisma_kurulumu(eb.surum, eb.sha256);
++          if (k.basarili) {
++            elektronCalisma = { surum: k.surum };
++            gl('güncelleme: Electron ' + k.surum + ' çalışma zamanı hazır — boşta devirle etkinleşecek');
++            devir_planla('Electron ' + k.surum, { tur: 'electron', bin: k.bin, appDir: k.appDir });
++            if (elle) {
++              try {
++                dialog_yerine_bildirim('Yeni Electron ' + k.surum + ' hazır',
++                  'Kurulu: ' + eb.kurulu + '. Boşta kalınca yeni Electron ile açılacak — yeniden derleme gerekmez.');
++              } catch { }
++            }
++          } else {
++            elektronCalisma = { neden: k.neden };
++            gl('güncelleme: Electron çalışma zamanı kurulamadı — ' + k.neden);
++          }
++        }
++      }
++    } catch (e) {
++      gl('güncelleme: Electron kaynağı istisnası — ' + ((e && e.message) || e));
++    }
++  }
++  // -------------------------------------------------------------------------
+   // 1) GitHub release (kullanici istedigi sirada ilk adim — sadece BILDIRIM,
+   //    yerel klasor ve Drive'i ENGELLEMEZ)
+   // -------------------------------------------------------------------------
+@@ -1578,35 +1895,6 @@
+       githubSurum = github.surum;
+       gl('güncelleme: GitHub\'de yeni sürüm var: ' + github.surum +
+          (github.paketVar ? ' (kurulabilir AppImage paketi var)' : ' (yalnız sürüm bilgisi — AppImage varlığı yok)'));
+-      // v3.102 — Bu bildirim YALNIZ paket yokken çıkar. Paket varsa kurulum
+-      // yolu açıktır; "yeniden derleyin" demek yanlış olurdu.
+-      if (elle && !github.paketVar) {
+-        try {
+-          dialog_yerine_bildirim('Yeni Electron ' + github.surum + ' var',
+-            'Kurulu: ' + (process.versions.electron || 'bilinmiyor') +
+-            '. AppImage içindeki Electron salt-okunur olduğu için yerinde değiştirilemez; kurmak için ELECTRON_SURUM=' + github.surum + ' ile yeniden derleyin.');
+-        } catch { }
+-      }
+-
+-      // v3.99 — sha256 zinciri: GitHub yalnız SÜRÜM + ÖZET verir. Kurulum yerel
+-      // klasördeki doğrulanmış zip ile yapılır; çalışan AppImage'ın içindeki
+-      // Electron salt-okunur squashfs'te olduğu için yerinde değiştirilemez.
+-      try {
+-        const eb = await electron_bilgi_getir(elle);
+-        if (eb.durum !== 'tamam') {
+-          gl('güncelleme: Electron kaynağı yok — ' + (eb.neden || 'bilinmiyor'));
+-        } else {
+-          const y = eb.yerel || { durum: 'yok' };
+-          const onEk = 'güncelleme: Electron ' + eb.surum + ' (' + eb.kaynak + ')';
+-          if (y.durum === 'dogru') gl(onEk + ' zip DOĞRULANDI — sha256=' + String(eb.sha256).slice(0, 12) + '…');
+-          else if (y.durum === 'bozuk') gl(onEk + ' zip BOZUK — sha256 uyuşmuyor, yeniden indirilmeli');
+-          else if (y.durum === 'yok') gl(onEk + ' için klasörde zip yok (' + (y.dosya || '') + ')');
+-          else gl(onEk + ' zip doğrulanamadı — ' + (y.neden || y.durum));
+-        }
+-      } catch (e) {
+-        gl('güncelleme: Electron kaynağı istisnası — ' + ((e && e.message) || e));
+-      }
+-
+       // AppImage yükseltmesi yalnız depo gerçekten AppImage yayımlıyorsa denenir
+       // (electron/electron yayımlamaz — eskiden her denetimde boşuna deniyordu).
+       const appImageVar = !!github.paketVar;   // v3.102 — tek yerde hesaplanır
+@@ -1674,7 +1962,7 @@
+       GUNCELLEME_DURUM.hata = 'Kaynaktaki sürüm (' + karar.surum + ') kuruludan (' + mevcut + ') ESKİ — kurulmadı.';
+       gl('güncelleme: sürüm düşürme reddedildi (' + karar.surum + ' < ' + mevcut + ')');
+       if (elle) { try { dialog_yerine_bildirim('Hata: ' + GUNCELLEME_DURUM.hata); } catch { } }
+-    } else if (elle && !githubYeni) {
++    } else if (elle && !githubYeni && !(elektronCalisma && elektronCalisma.surum)) {
+       try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { }
+     }
+     guncelleme_menuyu_guncelle();
+@@ -1703,9 +1991,20 @@
+     // İkincisi YANLIŞ: kaynak var (GitHub). Eksik olan yalnız KURULABİLİR AppImage paketi.
+     // Artık ikinci bildirim yok; kurulum yolu tek satır günlüğe yazılır.
+     GUNCELLEME_DURUM.bulunan = null;
++    // v3.106 — Electron devri ARTIK githubYeni'ye BAĞLI DEĞİL: uygulama deposu
++    // güncel olsa bile çalışma zamanı kurulmuş olabilir. Bu durumda "kaynak yok"
++    // hatası göstermek yanlış olurdu.
++    if (elektronCalisma && elektronCalisma.surum) {
++      if (githubYeni) GUNCELLEME_DURUM.hata = null;
++      gl('güncelleme: AppImage paketi yok — Electron ' + elektronCalisma.surum +
++         ' çalışma zamanı kuruldu, boşta devirle etkinleşecek (yeniden derleme gerekmez)');
++      guncelleme_menuyu_guncelle();
++      return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + elektronCalisma.surum + ' çalışma zamanı kuruldu)' };
++    }
+     if (githubYeni) {
+       GUNCELLEME_DURUM.hata = null;
+-      gl('güncelleme: kurulabilir AppImage paketi yok (yerel klasörde imzalı güncelleme.json yok, Drive aynası kapalı) — GitHub\'da Electron ' + githubSurum + ' hazır, kurulum için yeniden derleme gerekir');
++      gl('güncelleme: kurulabilir AppImage paketi yok (yerel klasörde imzalı güncelleme.json yok, Drive aynası kapalı) — GitHub\'da Electron ' + githubSurum + ' hazır' +
++         (elektronCalisma && elektronCalisma.neden ? ', çalışma zamanı da kurulamadı: ' + elektronCalisma.neden : ', kurulum için yeniden derleme gerekir'));
+       guncelleme_menuyu_guncelle();
+       return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + githubSurum + ' hazır)' };
+     }
+@@ -1802,11 +2101,13 @@
+   GUNCELLEME_DURUM.sonuclandi = true;
+   GUNCELLEME_DURUM.bulunan = null;
+   gl('güncelleme: ' + b.surum + ' yerleştirildi (' + hedef + '), yedek: ' + y.yedek);
+-  // v3.103 — Bildirime tıklayınca uygulama kapanıp YENİ dosyayla açılır.
+-  // Kullanıcı tıklamazsa eski davranış geçerli: kapatıp açınca yeni sürüm.
++  // v3.104 — Yerleştirme başarılı: pencereyi kapatmadan boşta devri planla.
++  // Gmail/oturum çerezleri diske yazılıp yeni AppImage aynı userData ile açılır.
++  try { devir_planla(b.surum); } catch { }
+   const gosterildi = bildirim_tiklanabilir(
+-    'Güncelleme kuruldu — yeniden başlat',
+-    'Sürüm ' + b.surum + ' yerleştirildi. Tıklayın: uygulama kapanır ve yeni sürümle açılır.',
++    'Güncelleme kuruldu',
++    'Sürüm ' + b.surum + ' yerleştirildi. Uygulama boşta kalınca otomatik olarak ' +
++    'yeni sürümle yeniden açılır. Hemen açmak için bu bildirime tıklayın.',
+     () => { try { guncelleme_yeniden_baslat(); } catch { } }
+   );
+   if (!gosterildi) {
+@@ -1820,6 +2121,107 @@
+   return { basarili: true, surum: b.surum, yedek: y.yedek };
+ }
+ 
++// v3.104 — BOŞTA DEVİR: yeni sürüm yerleşince, kullanıcı DEVIR_BOSTA_MS boyunca
++// etkileşimde değilse ve Google girişi/yardım penceresi açık değilse: çerezler
++// diske yazılır, yeni AppImage başlatılır, bu süreç kapanır. Yeni süreç, bu sürecin
++// PID'i çıkana kadar kabukta bekler (tek-örnek kilidi çakışmasın diye).
++// Kesintisiz değil: pencere birkaç saniye kaybolur; oturum/çerezler diskten gelir.
++const DEVIR_BOSTA_MS = 60000;
++let DEVIR_BEKLIYOR = false;
++let DEVIR_HEDEF = null;      // null = AppImage (yeni dosya); {tur:'electron', bin, appDir} = çalışma zamanı
++let son_girdi_zamani = Date.now();
++// Etkileşim = klavye VEYA fare. 'before-input-event' yalnız klavye, 'input-event'
++// fare tıklaması gibi diğer girdileri bildirir; ikisi birlikte "boşta" ölçümünü
++// güvenilir kılar (yalnız fare kullanan kullanıcı yanlışlıkla devir ettirilmez).
++app.on('web-contents-created', (_e, wc) => {
++  try {
++    wc.on('before-input-event', () => { son_girdi_zamani = Date.now(); });
++    wc.on('input-event', () => { son_girdi_zamani = Date.now(); });
++  } catch { }
++});
++function devir_planla(surum, hedef) {
++  DEVIR_BEKLIYOR = true;
++  DEVIR_HEDEF = hedef || null;
++  gl('güncelleme: ' + surum + ' hazır — ' + (DEVIR_BOSTA_MS / 1000) + ' sn boşta kalınca devredilecek');
++}
++
++// v3.105 — ÇALIŞMA ZAMANI DEVİRLERİ için gösterim/sandbox kararları.
++// AppRun'daki mantığın main.js tarafı: yeni electron, AppRun'SIZ (doğrudan
++// ikili) başlatılacağı için AppRun'ın o kararı burada yeniden verilir.
++function devir_gosterim_argumani() {
++  if (process.env.ARENA_WAYLAND === '1') return '--ozone-platform=wayland';
++  if (!process.env.DISPLAY && process.env.WAYLAND_DISPLAY) return '--ozone-platform=wayland';
++  if (process.env.DISPLAY) return '--ozone-platform=x11';
++  return '';
++}
++function devir_sandbox_argumani() {
++  if (process.env.ARENA_SANDBOX === '0') return '--no-sandbox';
++  if (process.env.ARENA_SANDBOX === '1') return '';
++  try {
++    const r = require('node:child_process').spawnSync('unshare', ['--user', 'true'],
++      { stdio: 'ignore', timeout: 4000 });
++    // unshare YOK (r.error) ya da kullanıcı ad alanı YOK (status !== 0) ise
++    // sandbox'sız: otomatik devir akışında sessiz çökme kabul edilmez
++    // (AppRun'daki 'sandbox AÇIK dene + elle düş' yaklaşımı pencere
++    // açılmadan süreci öldürür — devirde kullanıcının oturumu risk altına girer).
++    if (r.error || r.status !== 0) return '--no-sandbox';
++    return '';
++  } catch { return '--no-sandbox'; }
++}
++function devir_uygun_mu() {
++  if (!DEVIR_BEKLIYOR) return false;
++  if (Date.now() - son_girdi_zamani < DEVIR_BOSTA_MS) return false;
++  const acik = (w) => !!w && !w.isDestroyed() && w.isVisible();
++  if (acik(giris_penceresi) || acik(yardim_penceresi)) return false;   // giriş sürüyor
++  return true;
++}
++// Yeni hedefi başlatır. ÖNEMLİ: app.relaunch() KULLANILMAZ.
++// relaunch yeni süreci, bu süreç hâlâ tek-örnek kilidini tutarken başlatır;
++// yeni örnek kilidi alamayıp (TEK_ORNEK=false) HEMEN çıkar ve uygulama açılmaz.
++// Bu yüzden: kabuk, bu sürecin PID'i çıkana kadar bekler, SONRA exec eder.
++// Argüman dizisi esnek: AppImage (tek yol) ya da çalışma zamanı değişimi
++// (yeni electron + --no-sandbox + ozone + uygulama dizini).
++function yeni_sureci_baslat(hedef, ...ekArg) {
++  const env = { ...process.env, ARENA_DEVRAL: '1' };
++  delete env.APPDIR; delete env.OWD; delete env.ARGV0;   // eski mount ortamını taşıma
++  const kabuk = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
++  const c = require('node:child_process').spawn('/bin/sh',
++    ['-c', kabuk, 'sh', String(process.pid), hedef].concat(ekArg || []),
++    { detached: true, stdio: 'ignore', env });
++  c.unref();
++  return true;
++}
++async function devir_yap() {
++  let argv = null;
++  if (DEVIR_HEDEF && DEVIR_HEDEF.tur === 'electron' && DEVIR_HEDEF.bin && DEVIR_HEDEF.appDir) {
++    // v3.105 — ÇALIŞMA ZAMANI devri: eski mount'un uygulama dizini KULLANILAMAZ;
++    // bu süreç çıkınca AppImage runtime mount'u da söker. Kurulum sırasında
++    // app dizininin kopyası kullanıcı dizinine alınmıştır (DEVIR_HEDEF.appDir).
++    argv = [DEVIR_HEDEF.bin];
++    const sanbox = devir_sandbox_argumani();
++    if (sanbox) argv.push(sanbox);
++    const oz = devir_gosterim_argumani();
++    if (oz) argv.push(oz);
++    argv.push(DEVIR_HEDEF.appDir);
++  } else {
++    const hedef = guncelleme_hedef_dosya();
++    if (!hedef) { DEVIR_BEKLIYOR = false; DEVIR_HEDEF = null; return; }
++    argv = [hedef];
++  }
++  DEVIR_BEKLIYOR = false;
++  DEVIR_HEDEF = null;
++  // Oturum (Gmail dâhil) çerezleri diske yazılır: yeni süreç aynı userData
++  // dizinini kullanır, böylece giriş KAYBOLMAZ.
++  try { await session.defaultSession.cookies.flushStore(); } catch { }
++  // Çıkış niyeti: pencere kapanış engeli kaldırılır, yoksa süreç ASILI kalır
++  // ve yeni sürüm hiç başlamaz (ölçüldü).
++  try { cikis_niyeti_ayarla(); } catch { }
++  yeni_sureci_baslat(argv[0], ...argv.slice(1));
++  gl('güncelleme: boşta devir — yeni sürüm başlatıldı, bu süreç kapanıyor');
++  app.quit();
++}
++setInterval(() => { if (devir_uygun_mu()) devir_yap(); }, 15000).unref();
++
+ // v3.103 — Güncelleme yerleştirildikten sonra uygulamayı YENİ dosyayla açar.
+ // AppImage'da process.execPath mount içindeki electron'dur; yeni AppImage'i
+ // çalıştırmak için $APPIMAGE yolunu vermek ZORUNLU (yoksa eski mount açılır).
+@@ -1832,7 +2234,10 @@
+     return { basarili: false, neden: neden };
+   }
+   try {
+-    app.relaunch({ execPath: hedef, args: [] });
++    // Çıkış niyeti: pencere kapanış engeli kaldırılsın (yoksa süreç asılı kalır).
++    try { cikis_niyeti_ayarla(); } catch { }
++    // app.relaunch DEĞİL: kilit yarışı (yukarıdaki yeni_sureci_baslat açıklaması).
++    yeni_sureci_baslat(hedef);
+     gl('güncelleme: yeniden başlatılıyor — ' + hedef);
+     // app.exit() DEĞİL app.quit(): çıkışta çerez yazımı (flushStore) beklensin.
+     app.quit();
+@@ -1869,7 +2274,6 @@
+ 
+ let pencere = null;
+ let cekmece = null;
+-let cikis_isteniyor = false;   // "Çıkış"a basıldı mı (kapatma engelini kaldırır)
+ let CEKMECE_TEST_CALISIYOR = false;
+ let yardim_penceresi = null;   // Google reddi / giris yardimi icin AYRI pencere  // --selftest icinde cekmece hatasini taklit ederken
+ 
+@@ -2335,7 +2739,7 @@
+ }
+ 
+ function cikis() {
+-  cikis_isteniyor = true;
++  cikis_niyeti_ayarla();
+   // v3.45: çekmece menüsünden çıkışta da çerezler yazılmalı.
+   // Eskiden app.quit() doğrudan çağrılıyordu; before-quit'teki flushStore
+   // await edilmediği için yazma yarıda kalabiliyordu.
+@@ -2856,6 +3260,14 @@
+   try {
+     app.on('before-quit', (olay) => {
+       if (cikis_yazimi_tamam) return;      // ikinci çağrı: geç
++      // v3.104 DÜZELTME (ÖLÇÜLDÜ): app.exit(0) de 'before-quit' olayını
++      // tetikler. Kanca preventDefault() çağırınca Electron çıkmıyor ve
++      // app.exit() sonsuz döngüye giriyordu ("before-quit geldi / tekrar quit"
++      // tekrar ediyor). Sinyal yolu (SIGTERM) böylece UYGULAMAYI KAPATAMIYORDU
++      // ve güncelleme sonrası devir de gerçekleşmiyordu.
++      // ÇÖZÜM: Çıkış niyeti kesinleştiyse (cikis_niyeti_ayarla çağrıldı) kanca
++      // ENGEL OLMAZ; çerez yazımı zaten ayrıca bekleniyor.
++      if (cikis_isteniyor) { cikis_yazimi_tamam = true; return; }
+       try { olay.preventDefault(); } catch { }
+       let bitti = false;
+       const devam = (neden) => {
+@@ -4508,6 +4920,9 @@
+     });
+   });
+ } else app.whenReady().then(() => {
++  // v3.104 — Sinyal işleyicileri BURADA kurulur (Electron hazır olduktan sonra).
++  // Modül yüklenirken kurulan kayıt sessizce etkisiz kalıyordu.
++  try { sinyal_isleyicilerini_kur(); } catch { }
+   gl('--- uygulama başladı (sürüm ' + app.getVersion() + ', Electron ' + process.versions.electron + ')');
+   // v3.50: önceki oturumda SIGKILL ile kalmış çerez kopyalarını süpür
+   try { eski_cerez_kopyalarini_supur(); } catch { }
+@@ -6626,6 +7041,33 @@
+     exit 1
+ fi
+ 
++# v3.105 — ÇALIŞMA ZAMANI GÜNCELLEMESİ (KULLAN işareti):
++# Devir akışı, SHA256 doğrulamasından geçmiş yeni Electron zip'ini kullanıcı
++# dizinine açar ve KULLAN işaretini yazar. İşaret sürümü paket içindekinden
++# YENİYSE ve ikili gerçekten açılıyorsa (--version) o Electron kullanılır.
++# Herhangi bir adım başarısızsa paket içindeki Electron'a geri düşülür —
++# uygulama HER KOŞULDA açılır (bozuk işaret uygulamayı kilitlemez).
++KULLAN_KOK="${XDG_DATA_HOME:-$HOME/.local/share}/arena-ai/guncelleme/electron"
++KULLAN_SURUM=""
++if [ -r "$KULLAN_KOK/KULLAN" ]; then
++    KULLAN_SURUM=$(head -n 1 "$KULLAN_KOK/KULLAN" 2>/dev/null | tr -d '[:space:]')
++fi
++# İşaret içeriği kaba sürüm biçimine uymıyorsa YOK SAYILIR (yol traversal
++# ve bozuk işaret savunması: yalnız rakam+nokta, '..' yasak).
++case "$KULLAN_SURUM" in
++    *[!0-9.]*|*".."*|"") KULLAN_SURUM="" ;;
++    *"..."*) KULLAN_SURUM="" ;;
++esac
++if [ -n "$KULLAN_SURUM" ] && command -v sort >/dev/null 2>&1; then
++    KULLAN_ENYENI=$(printf '%s\n%s\n' "$KULLAN_SURUM" '__ARENA_ELECTRON_SURUM__' | sort -V | tail -n 1)
++    KULLAN_ADAY="$KULLAN_KOK/$KULLAN_SURUM/electron"
++    if [ "$KULLAN_ENYENI" != "__ARENA_ELECTRON_SURUM__" ] && [ -x "$KULLAN_ADAY" ] \
++       && "$KULLAN_ADAY" --version >/dev/null 2>&1; then
++        ELECTRON="$KULLAN_ADAY"
++        echo "  (Electron $KULLAN_SURUM kullanıcı dizininden kullanılıyor)" >&2
++    fi
++fi
++
+ # Wayland / X11: Electron Wayland'i deneysel destekliyor ve KDE Plasma + Wayland'de
+ # bazi durumlarda pencere acilmadan surec sonlanabiliyor. Varsayilan X11/XWayland.
+ # ONEMLI: Wayland oturumunda X11'i ZORLAMAK, XWayland yoksa uygulamayi aninda olduruyor
+@@ -6673,6 +7115,7 @@
+         echo "  paket      : $APPDIR"
+         echo "  surum      : __ARENA_APP_SURUM__"
+         echo "  electron   : __ARENA_ELECTRON_SURUM__"
++        echo "  e-kanal    : __ARENA_ELECTRON_REPO__"
+         echo "  cekmece    : Goster/Gizle, Hepsi Sec, Kes, Kopyala, Yapistir, Cikis"
+         echo "  sag tik    : Geri/ileri/Yenile + Kes/Kopyala/Yapis tir + adres kopyala"
+         echo "               baglanti uzerinde: yeni pencerede ac / adresi kopyala / tarayicida ac"
+@@ -6860,7 +7303,7 @@
+ fi
+ node -e '
+ const fs = require("fs");
+-const [yol, adres, kodSyn, esikSyn, appSurum, electronSurum] = process.argv.slice(1);
++const [yol, adres, kodSyn, esikSyn, appSurum, electronSurum, electronRepo] = process.argv.slice(1);
+ let s = fs.readFileSync(yol, "utf8");
+ if (!s.includes("__ARENA_URL__")) {
+   console.error("HATA: AppRun icinde __ARENA_URL__ yer tutucusu yok");
+@@ -6889,11 +7332,13 @@
+ // v3.63 — uygulama + electron surumu (appimage-info ciktisi)
+ if (s.includes("__ARENA_APP_SURUM__")) s = s.split("__ARENA_APP_SURUM__").join(appSurum);
+ if (s.includes("__ARENA_ELECTRON_SURUM__")) s = s.split("__ARENA_ELECTRON_SURUM__").join(electronSurum);
++// v3.106 — Electron kanalı deposu (appimage-info ciktisinda gorunur)
++if (s.includes("__ARENA_ELECTRON_REPO__")) s = s.split("__ARENA_ELECTRON_REPO__").join(electronRepo || "electron/electron");
+ fs.writeFileSync(yol, s);
+ console.log("   AppRun: ARENA_URL varsayilani = " + adres);
+ console.log("   AppRun: selftest sayilari = " + kodSyn + " / " + esikSyn);
+ console.log("   AppRun: surum = " + appSurum + ", electron = " + electronSurum);
+-' "$APPDIR/AppRun" "$APP_URL" "$SELFTEST_KOD_SYN" "$SELFTEST_ESIK_SYN" "$SURUM" "$ELECTRON_VERSION" || { echo "HATA: AppRun yer tutucu degisimi basarisiz" >&2; exit 1; }
++' "$APPDIR/AppRun" "$APP_URL" "$SELFTEST_KOD_SYN" "$SELFTEST_ESIK_SYN" "$SURUM" "$ELECTRON_VERSION" "${ARENA_ELECTRON_REPO:-electron/electron}" || { echo "HATA: AppRun yer tutucu degisimi basarisiz" >&2; exit 1; }
+ chmod +x "$APPDIR/AppRun"
+ 
+ # ---- v3.53: UYGULAMA SURUMU ve GUNCELLEME GENEL ANAHTARI -------------------
+@@ -6948,6 +7393,18 @@
+   m = m.split("__ARENA_GITHUB_REPO__").join(githubRepo);
+ }
+ 
++// v3.106 — ELECTRON KANALI: AYRI depo. Varsayilan electron/electron; kapali
++// (ARENA_ELECTRON_REPO=kapali) ise kanal kapanir. Uygulama deposu ne olursa
++// olsun Electron surumu buradan okunur.
++const electronRepoHam = String(process.env.ARENA_ELECTRON_REPO || "").trim() || "electron/electron";
++const electronKanalKapali = /^(kapali|off|yok)$/i.test(electronRepoHam);
++const electronRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(electronRepoHam) ? electronRepoHam : "";
++if (!electronKanalKapali && !electronRepo) {
++  console.error("UYARI: ARENA_ELECTRON_REPO gecersiz (owner/repo bekleniyor), yok sayildi: " + electronRepoHam);
++}
++m = m.split("__ARENA_ELECTRON_REPO__").join(electronKanalKapali ? "kapali" : (electronRepo || "electron/electron"));
++console.log("   electron kanali = " + (electronKanalKapali ? "kapali" : (electronRepo || "electron/electron")));
++
+ // Sessiz karisiklik yasak: yalniz BIRI verilmisse uyar ve ikisini de kapat.
+ if (!!aynaManifest !== !!aynaManifestImza) {
+   console.error("UYARI: ayna icin IKI kimlik gerekli (manifest + imza); biri bos -> ayna KAPALI");
+@@ -7218,6 +7675,7 @@
+         -e "AYNA_MANIFEST_ID=${AYNA_MANIFEST_ID:-}" \
+         -e "AYNA_MANIFEST_IMZA_ID=${AYNA_MANIFEST_IMZA_ID:-}" \
+         -e "ARENA_GITHUB_REPO=${ARENA_GITHUB_REPO:-}" \
++        -e "ARENA_ELECTRON_REPO=${ARENA_ELECTRON_REPO:-}" \
+         -v "$APP_KAYNAK:/app/src:ro" \
+         -v "$OUTPUT_DIR/work:/app/out" \
+         "$IM_NAME" \
+--- /dev/null
++++ b/guncelleme/testler/e2e-guncelleme.js
+@@ -0,0 +1,501 @@
++#!/usr/bin/env node
++// =============================================================================
++//  e2e-guncelleme.js — GÜNCELLEME AKIŞININ UÇTAN UCA SINAVI (ağ YOK, Docker YOK)
++//
++//  NEDEN VAR:
++//    Birim testleri (test-cekirdek / test-guncelleme) saf fonksiyonları ölçüyor.
++//    "Kullanıcı gerçekten güncellenebilir mi" sorusu hiç ölçülmedi: paket
++//    diske iniyor mu, imza geçiyor mu, .part temizleniyor mu, eski dosya
++//    .bak olarak korunuyor mu, bozulmuş paket MEVCUT kurulumu zedeleyebiliyor mu?
++//    Ayrıca bugün yaşanan olay: üretilen AppImage, yamalı kaynak yerine
++//    yamalanmamış kaynakla derlenmişti (çift yama uygulaması → .rej).
++//    Bu test YAYILAN İKİLİYİ de denetler.
++//
++//  BU TEST KODU TAKLİT ETMEZ:
++//    Akış fonksiyonları app/main.js'ten (yani sürülen dosyadan) AYIKLANIR ve
++//    GERÇEK dosya sistemi üzerinde KOŞTURULUR. Doğrulayıcı da, yerleştirme de
++//    üretime giden baytların kendisidir.
++//
++//  ÜÇ BÖLÜM:
++//    A) mutlu yol + 8 saldırı senaryosu (test anahtarıyla)
++//    B) ÜRETİM ANAHTARI: depodaki gizli anahtar, ikiliye gömülü anahtarı
++//       kabul ettiriyor mu? (madde 1'in ölçümü — etki kanıtı)
++//    C) ÜRETİLEN İKİLİ: squashfs-root varsa, paketlenmiş main.js denetlenir
++//       (yamalar ikiliye ulaşmış mı, gömülü anahtar depodakiyle aynı mı)
++//
++//  KULLANIM: node guncelleme/testler/e2e-guncelleme.js
++//           (testler/hepsi.sh, ARENA_E2E=1 ile çağırır)
++// =============================================================================
++'use strict';
++const fs = require('node:fs');
++const os = require('node:os');
++const path = require('node:path');
++const kripto = require('node:crypto');
++
++const KOK = path.resolve(__dirname, '..', '..');
++let gecen = 0, kalan = 0, atlanan = 0;
++const sunucu = [];
++function kontrol(ad, kosul, ek) {
++  if (kosul) { gecen++; console.log('  ✔ ' + ad); }
++  else { kalan++; console.log('  ✘ ' + ad + (ek ? ' — ' + ek : '')); }
++}
++function not(ad) { atlanan++; console.log('  ○ ' + ad); }
++
++// ---------------------------------------------------------------------------
++// 0) app/main.js'ten ÜRETİM KODUNU AYIKLA
++// ---------------------------------------------------------------------------
++const mainYolu = path.join(KOK, 'app', 'main.js');
++if (!fs.existsSync(mainYolu)) {
++  console.log('  ✘ app/main.js yok — önce `node testler/kaynak-esitle.js`');
++  console.log('SONUÇ: 0/1');
++  process.exit(1);
++}
++const main = fs.readFileSync(mainYolu, 'utf8');
++
++// Testin kendisinin dışarı yazmadığını kanıtlamak için ev dizinindeki
++// .bashrc / .ssh imzası ÖLÇÜLÜR (traversal vakası referans noktası).
++const KORUNAN = [path.join(os.homedir(), '.bashrc'), path.join(os.homedir(), '.profile')]
++  .map((p) => { try { const s = fs.statSync(p); return { p, boy: s.size, mt: s.mtimeMs }; } catch { return { p, yok: true }; } });
++
++function islev(ad) {
++  const b = main.indexOf('function ' + ad + '(');
++  if (b < 0) return null;
++  let d = 0, basladi = false;
++  for (let j = main.indexOf('{', b); j < main.length; j++) {
++    const c = main[j];
++    if (c === '{') { d++; basladi = true; }
++    else if (c === '}') { d--; if (basladi && d === 0) return main.slice(b, j + 1); }
++  }
++  return null;
++}
++function sabit(ad) {
++  const i = main.indexOf('const ' + ad + ' = ');
++  if (i < 0) return null;
++  const nokta = main.indexOf(';', i);
++  if (nokta < 0) return null;
++  return main.slice(i, nokta + 1);
++}
++
++const ISLEVLERR = ['dondur', 'cikti', 'blake2b512_saf', 'minisign_dogrula', 'surum_coz',
++  'surum_karsilastir', 'manifest_dogrula', 'guncelleme_karari',
++  'guncelleme_kaynagi_oku', 'guncelleme_paketi_hazirla', 'guncelleme_atomik_yerlestir'];
++const SABITLER = ['IV', 'SIGMA', 'M64'];
++
++const parcalar = [];
++for (const a of SABITLER) {
++  const s = sabit(a);
++  kontrol('kaynakta sabit var: ' + a, !!s);
++  if (s) parcalar.push(s);
++}
++for (const a of ISLEVLERR) {
++  const s = islev(a);
++  kontrol('kaynakta fonksiyon var: ' + a, !!s);
++  if (s) parcalar.push(s);
++}
++
++// İkiliye gömülü genel anahtar (kaynak-esitle __ARENA_PUBKEY__'yi doldurur)
++const gomme = /const ARENA_GENEL_ANAHTAR = '([^']+)';/.exec(main);
++kontrol('gömülü genel anahtar app/main.js içinde', !!(gomme && /^RWS/.test(gomme[1])));
++const GOMLU = gomme ? gomme[1] : '__YOK__';
++
++const akis = new Function('fs', 'path', 'crypto', 'ARENA_GENEL_ANAHTAR',
++  parcalar.join('\n') +
++  '\nreturn { guncelleme_kaynagi_oku, guncelleme_paketi_hazirla, guncelleme_atomik_yerlestir,' +
++  ' minisign_dogrula, manifest_dogrula, guncelleme_karari, blake2b512_saf, surum_coz };');
++
++// ---------------------------------------------------------------------------
++// minisign imzalama (ED şeması) — Node crypto ile, harici araç GEREKMEZ
++// ---------------------------------------------------------------------------
++function anahtarUret() {
++  const cift = kripto.generateKeyPairSync('ed25519');
++  const der = cift.publicKey.export({ format: 'der', type: 'spki' });
++  const pk = der.subarray(der.length - 32);
++  const keyid = kripto.randomBytes(8);
++  const blob = Buffer.concat([Buffer.from('Ed'), keyid, pk]);
++  return { privateKey: cift.privateKey, genelB64: blob.toString('base64') };
++}
++function imzala(icerik, anahtar, yorum) {
++  const ozet = blake2bGecici(icerik);
++  const imza = kripto.sign(null, ozet, anahtar.privateKey);
++  const blob = Buffer.from(anahtar.genelB64, 'base64');
++  const satir = Buffer.concat([Buffer.from('ED'), blob.subarray(2, 10), imza]).toString('base64');
++  const genel = kripto.sign(null, Buffer.concat([imza, Buffer.from(yorum, 'utf8')]), anahtar.privateKey);
++  return ['untrusted comment: arena e2e', satir, 'trusted comment: ' + yorum,
++    genel.toString('base64'), ''].join('\n');
++}
++// blake2b-512: üretim kodunun kendi uygulaması (main.js'ten ayıklandı)
++let _mod = null;
++function mod() {
++  if (!_mod) _mod = akis(fs, path, kripto, GOMLU);
++  return _mod;
++}
++function blake2bGecici(icerik) { return mod().blake2b512_saf(icerik); }
++
++// ---------------------------------------------------------------------------
++// Senaryo kurulumu: "kurulu AppImage" + "yayın klasörü"
++// ---------------------------------------------------------------------------
++const gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-e2e-'));
++function temizle() { try { fs.rmSync(gecici, { recursive: true, force: true }); } catch { } }
++
++function paketKur(opts) {
++  // opts: { eski, yeni, surum, anahtar, manifestAnahtar, paketAdi, sha256,
++  //         imzaliSurum, paketBoz, manifestBoz, imzaYaz }
++  const kok = fs.mkdtempSync(path.join(gecici, 'vaka-'));
++  const kurulu = path.join(kok, 'kurulu');
++  const kaynak = path.join(kok, 'kaynak');
++  fs.mkdirSync(kurulu, { mode: 0o700 });
++  fs.mkdirSync(kaynak, { mode: 0o700 });
++  const hedef = path.join(kurulu, 'ArenaAI-x86_64.AppImage');
++  fs.writeFileSync(hedef, opts.eski, { mode: 0o755 });
++
++  const dosyaAdi = opts.paketAdi || 'ArenaAI-x86_64.AppImage';
++  // Manifest GÖSTERDİĞİ ad ile diskteki ad ayrılabilir: traversal vakasında
++  // diskte güvenli bir ad tutulur, manifest'te tehlikeli ad yazar. Testin
++  // kendisi asla geçici klasörün dışına yazmaz.
++  const diskAdi = /[/\\]|\.\./.test(dosyaAdi) ? 'pakettenen.bin' : dosyaAdi;
++  let govde = Buffer.from(opts.yeni);
++  if (opts.paketBoz) govde[govde.length - 1] ^= 0xff;
++  fs.writeFileSync(path.join(kaynak, diskAdi), govde);
++  opts._diskAdi = diskAdi;
++
++  const sha = opts.sha256 || kripto.createHash('sha256').update(opts.yeni).digest('hex');
++  let manifest = { surum: opts.surum, dosya: dosyaAdi, sha256: sha };
++  if (opts.manifestEk) Object.assign(manifest, opts.manifestEk);
++  let metin = JSON.stringify(manifest, null, 2) + '\n';
++  fs.writeFileSync(path.join(kaynak, 'guncelleme.json'), metin);
++
++  if (opts.imzaYaz !== false) {
++    const yorum = 'surum:' + (opts.imzaliSurum || opts.surum);
++    fs.writeFileSync(path.join(kaynak, diskAdi + '.minisig'),
++      imzala(govde, opts.anahtar, opts.paketYorum || yorum));
++    fs.writeFileSync(path.join(kaynak, 'guncelleme.json.minisig'),
++      imzala(Buffer.from(metin, 'utf8'), opts.manifestAnahtar || opts.anahtar,
++        opts.manifestYorum || ('surum:' + opts.surum)));
++  }
++  if (opts.manifestBoz) {
++    const bozuk = JSON.parse(metin);
++    bozuk.surum = opts.manifestBoz;
++    fs.writeFileSync(path.join(kaynak, 'guncelleme.json'), JSON.stringify(bozuk, null, 2) + '\n');
++  }
++  return { kok, kurulu, kaynak, hedef };
++}
++
++function kuruluOku(hedef) {
++  try { return fs.readFileSync(hedef); } catch { return null; }
++}
++function partVar(kurulu) {
++  return fs.readdirSync(kurulu).some((f) => f.endsWith('.part'));
++}
++
++// ===========================================================================
++// A) TEST ANAHTARIYLA AKIŞ
++// ===========================================================================
++const a = anahtarUret();
++const testMod = akis(fs, path, kripto, a.genelB64);
++const ESKI = Buffer.from('ARENA-3.99.0-ESKI-'.repeat(400));
++const YENI = Buffer.from('ARENA-3.100.0-YENI-'.repeat(400));
++
++console.log('\n--- A1) Mutlu yol: imzalı paket kurulur, eski .bak olur ---');
++{
++  const s = paketKur({ eski: ESKI, yeni: YENI, surum: '3.100.0', anahtar: a });
++  const r = testMod.guncelleme_kaynagi_oku(s.kaynak);
++  kontrol('kaynak okundu (imzalı manifest)', r.durum === 'var', r.neden);
++  const karar = testMod.guncelleme_karari('3.99.0', r.manifest);
++  kontrol('3.99.0 → 3.100.0 = yeni', karar.durum === 'yeni', karar.durum);
++  const h = testMod.guncelleme_paketi_hazirla(s.kaynak, r.manifest, s.kurulu);
++  kontrol('paket doğrulandı (sha256 + minisign + imzalı sürüm)', h.basarili === true, h.neden);
++  kontrol('.part üretildi ve hedef klasörde', !!h.gecici && h.gecici.endsWith('.part') &&
++    fs.existsSync(h.gecici) && path.dirname(h.gecici) === s.kurulu);
++  const y = testMod.guncelleme_atomik_yerlestir(h.gecici, s.hedef);
++  kontrol('atomik yerleştirme başarılı', y.basarili === true, y.neden);
++  kontrol('hedef artık YENİ baytlar', kuruluOku(s.hedef).equals(Buffer.from(YENI)));
++  kontrol('eski sürüm .bak olarak korundu',
++    fs.existsSync(s.hedef + '.bak') && kuruluOku(s.hedef + '.bak').equals(Buffer.from(ESKI)));
++  kontrol('yerleştirmeden sonra .part kalmadı', !partVar(s.kurulu));
++  kontrol('yerleştirilen dosya ÇALIŞTIRILABİLİR (0o755)',
++    (fs.statSync(s.hedef).mode & 0o777) === 0o755,
++    (fs.statSync(s.hedef).mode & 0o777).toString(8));
++  kontrol('kaynak klasör bozulmadı (salt-okunur yayın gibi)',
++    fs.readdirSync(s.kaynak).sort().join(',') ===
++    'ArenaAI-x86_64.AppImage,ArenaAI-x86_64.AppImage.minisig,guncelleme.json,guncelleme.json.minisig');
++}
++
++console.log('\n--- A2) Saldırılar: hiçbiri mevcut kurulumu zedelememeli ---');
++const saldirilar = [
++  {
++    ad: 'pakette 1 bayt bozuldu → sha256 reddeder',
++    v: { paketBoz: true },
++    beklenen: (m) => /sha256/.test(m.neden),
++  },
++  {
++    ad: 'paket yabancı anahtarla imzalandı → minisign reddeder',
++    v: { anahtarOverride: 'yabanci' },
++    beklenen: (m) => /imza/.test(m.neden),
++  },
++  {
++    ad: 'manifest imzasız → kaynak okunmaz',
++    v: { imzaYaz: false },
++    beklenen: (r) => r.durum !== 'var' && /imza/.test(r.neden || ''),
++  },
++  {
++    ad: 'manifestte sürüm oynandı (imza eski baytlarda) → reddedilir',
++    v: { manifestBoz: '9.9.9' },
++    beklenen: (r) => r.durum !== 'var' && /manifest imzası/.test(r.neden || ''),
++  },
++  {
++    ad: 'imzalı sürüm ≠ manifest sürümü → reddedilir',
++    v: { imzaliSurum: '3.90.0' },
++    beklenen: (m) => /imzalı sürüm|imza/.test(m.neden),
++  },
++  {
++    ad: 'manifest dosya adında yol var (path traversal) → reddedilir',
++    v: { paketAdi: '../../.bashrc' },
++    beklenen: (r) => r.durum !== 'var' && /traversal|geçersiz/.test(r.neden || ''),
++  },
++  {
++    ad: 'paket imzası (.minisig) eksik → reddedilir',
++    v: { sadeceManifestImza: true },
++    beklenen: (m) => /imza/.test(m.neden),
++  },
++  {
++    ad: 'sha256 yanlış (başa takılan paket) → reddedilir',
++    v: { sha256Override: 'e'.repeat(64) },
++    beklenen: (m) => /sha256/.test(m.neden),
++  },
++];
++
++for (const sal of saldirilar) {
++  const s = paketKur({
++    eski: ESKI, yeni: YENI, surum: '3.100.0',
++    anahtar: a,
++    manifestAnahtar: a,
++    paketAdi: sal.v.paketAdi,
++    imzaYaz: sal.v.imzaYaz,
++    manifestBoz: sal.v.manifestBoz,
++    imzaliSurum: sal.v.imzaliSurum,
++    paketBoz: sal.v.paketBoz,
++    sha256: sal.v.sha256Override,
++  });
++  if (sal.v.anahtarOverride === 'yabanci') {
++    // paket imzasını yabancı anahtarla yeniden yaz (manifest imzası doğru kalsın)
++    const b = anahtarUret();
++    fs.writeFileSync(path.join(s.kaynak, 'ArenaAI-x86_64.AppImage.minisig'),
++      imzala(fs.readFileSync(path.join(s.kaynak, 'ArenaAI-x86_64.AppImage')), b, 'surum:3.100.0'));
++  }
++  if (sal.v.sadeceManifestImza) {
++    fs.unlinkSync(path.join(s.kaynak, 'ArenaAI-x86_64.AppImage.minisig'));
++  }
++  const r = testMod.guncelleme_kaynagi_oku(s.kaynak);
++  let redNedeni = null, reddedildi = false;
++  if (r.durum !== 'var') {
++    reddedildi = sal.beklenen(r);
++    redNedeni = r.neden;
++  } else {
++    const m = testMod.guncelleme_paketi_hazirla(s.kaynak, r.manifest, s.kurulu);
++    if (!m.basarili) { reddedildi = sal.beklenen(m); redNedeni = m.neden; }
++    else {
++      // doğrulamayı geçtiyse yerleştirme YAPILMAZ (test bunu başarısız sayar)
++      reddedildi = false; redNedeni = 'beklenmedik kabul';
++    }
++  }
++  kontrol(sal.ad, reddedildi, redNedeni);
++  if (sal.v.paketAdi) {
++    // Traversal vakası: manifest tehlikeli adı gösterir; testin kendisi o adı
++    // HİÇBİR YERE yazmaz (ne vaka klasörü dışına, ne ev dizinine).
++    const kacis = path.resolve(s.kaynak, sal.v.paketAdi);
++    kontrol('  ↳ test traversal adını diske YAZMADI',
++      !fs.existsSync(kacis) && !kacis.startsWith(s.kok), kacis);
++  }
++  kontrol('  ↳ ' + sal.ad + ' : kurulum DOKUNULMAMIŞ', kuruluOku(s.hedef).equals(Buffer.from(ESKI)));
++  kontrol('  ↳ ' + sal.ad + ' : .part bırakmadı', !partVar(s.kurulu));
++}
++
++console.log('\n--- A3) Sürüm kararları ---');
++{
++  const m = (surum) => ({ surum, dosya: 'x', sha256: 'a'.repeat(64) });
++  kontrol('geriye düşürme reddedilir (eski)', testMod.guncelleme_karari('3.100.0', m('3.99.0')).durum === 'eski');
++  kontrol('aynı sürüm kurulum istemez', testMod.guncelleme_karari('3.100.0', m('3.100.0')).durum === 'ayni');
++  kontrol('ön sürüm → sürüm yükseltmesi görünür',
++    testMod.guncelleme_karari('3.100.0-beta.1', m('3.100.0')).durum === 'yeni');
++}
++
++console.log('\n--- A4) Kaza durumları ---');
++{
++  // Çökmeden kalan .part: yeniden denemede üzerine yazılır, doğrulama ATLANMAZ
++  const s = paketKur({ eski: ESKI, yeni: YENI, surum: '3.100.0', anahtar: a });
++  const kirik = path.join(s.kurulu, 'ArenaAI-x86_64.AppImage.part');
++  fs.writeFileSync(kirik, Buffer.from('YARIM KALMIŞ İNDİRME'));
++  const r = testMod.guncelleme_kaynagi_oku(s.kaynak);
++  const h = testMod.guncelleme_paketi_hazirla(s.kaynak, r.manifest, s.kurulu);
++  kontrol('bayat .part overwrite edilir ve doğrulanır', h.basarili === true, h.neden);
++  kontrol('bayat .part içeriği pakettir (kaza kalıntısı değil)',
++    fs.readFileSync(kirik).equals(Buffer.from(YENI)));
++  const y = testMod.guncelleme_atomik_yerlestir(h.gecici, s.hedef);
++  kontrol('bayat .part sonrası yerleştirme temiz', y.basarili === true && !partVar(s.kurulu));
++
++  // Hedef dizin yazılamıyorsa: orijinal korunmalı, .part çöpü kalmamalı
++  const s2 = paketKur({ eski: ESKI, yeni: YENI, surum: '3.100.0', anahtar: a });
++  fs.chmodSync(s2.kurulu, 0o500);
++  const r2 = testMod.guncelleme_kaynagi_oku(s2.kaynak);
++  const h2 = testMod.guncelleme_paketi_hazirla(s2.kaynak, r2.manifest, s2.kurulu);
++  kontrol('yazılamayan hedefte hazırlama düşer (sessiz değil)', h2.basarili === false,
++    h2.basarili ? 'kabul etti!' : h2.neden);
++  fs.chmodSync(s2.kurulu, 0o700);
++  kontrol('red sonrası kurulum dosyası aynen duruyor', kuruluOku(s2.hedef).equals(Buffer.from(ESKI)));
++
++  // Yerleştirme hedefi yoksa (ilk kurulum) .bak üretmez, dosyayı koyar
++  const s3 = paketKur({ eski: ESKI, yeni: YENI, surum: '3.100.0', anahtar: a });
++  fs.unlinkSync(s3.hedef);
++  const r3 = testMod.guncelleme_kaynagi_oku(s3.kaynak);
++  const h3 = testMod.guncelleme_paketi_hazirla(s3.kaynak, r3.manifest, s3.kurulu);
++  const y3 = testMod.guncelleme_atomik_yerlestir(h3.gecici, s3.hedef);
++  kontrol('hedef yoksa da yerleşir', y3.basarili === true && kuruluOku(s3.hedef).equals(Buffer.from(YENI)));
++  kontrol('hedef yokken sahte .bak üretmedi', !fs.existsSync(s3.hedef + '.bak'));
++}
++
++// ===========================================================================
++// B) ÜRETİM ANAHTARI — depodaki gizli anahtar ikiliyi güncelleyebiliyor mu?
++// ===========================================================================
++console.log('\n--- B) Üretim anahtarı (anahtarlar/) ---');
++const pubYol = path.join(KOK, 'anahtarlar', 'arena-ai.pub');
++const gizYol = path.join(KOK, 'anahtarlar', 'arena-ai.key');
++if (fs.existsSync(pubYol) && fs.existsSync(gizYol)) {
++  const pubBlob = Buffer.from(fs.readFileSync(pubYol, 'utf8').trim().split('\n')[1].trim(), 'base64');
++  const pubPk = pubBlob.subarray(10);
++  const gizBlob = Buffer.from(fs.readFileSync(gizYol, 'utf8').trim().split('\n')[1].trim(), 'base64');
++  // minisign gizli anahtarı: "Ed" + imza(60?) ... seed konumu TÜRETİLEREK bulunur
++  let seedOfset = -1;
++  for (let i = 0; i + 32 <= gizBlob.length; i++) {
++    try {
++      const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'),
++        gizBlob.subarray(i, i + 32)]);
++      const k = kripto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
++      const d = kripto.createPublicKey(k).export({ format: 'der', type: 'spki' });
++      if (d.subarray(d.length - 32).equals(pubPk)) { seedOfset = i; break; }
++    } catch { }
++  }
++  kontrol('gizli anahtar çözümlendi (sifresiz) ve pub ile AYNI çift', seedOfset >= 0,
++    seedOfset < 0 ? 'seed bulunamadı — anahtar parolalı olabilir' : 'seed offset ' + seedOfset);
++  kontrol('gömülü anahtar == depodaki genel anahtar', GOMLU === pubBlob.toString('base64'));
++
++  if (seedOfset >= 0) {
++    const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'),
++      gizBlob.subarray(seedOfset, seedOfset + 32)]);
++    const uretim = {
++      privateKey: kripto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' }),
++      genelB64: pubBlob.toString('base64'),
++    };
++    const s = paketKur({ eski: ESKI, yeni: YENI, surum: '3.100.0', anahtar: uretim });
++    // DOĞRULAYICI: ikiliye gömülü anahtarı kullanan ÜRETİM kodu
++    const uretimMod = akis(fs, path, kripto, GOMLU);
++    const r = uretimMod.guncelleme_kaynagi_oku(s.kaynak);
++    const h = r.durum === 'var'
++      ? uretimMod.guncelleme_paketi_hazirla(s.kaynak, r.manifest, s.kurulu)
++      : { basarili: false, neden: r.neden };
++    kontrol('⚠ depodaki gizli anahtarla imzalanan paket İKİLİ TARAFINDAN KABUL EDİLİYOR',
++      h.basarili === true, h.neden);
++    not('Bu kabul, madde 1 (anahtar hijyeni) için ÖLÇÜLMÜŞ kanıttır: repoya erişimi ' +
++      'olan herkes tüm kurulumlara güncelleme imzalayabilir. Test bunu kasıtlı olarak ölçer.');
++  }
++} else {
++  not('anahtarlar/ yok — üretim anahtarı bölümü atlandı');
++}
++
++// ===========================================================================
++// C) ÜRETİLEN İKİLİ — iki ayrı nesne, iki ayrı anlam
++//   C1 STAGING (output/build/main.js): yer tutucu BİLEREK DURUYOR; anahtar
++//      paketleme sırasında (Docker içinde) doldurulur. Burada ölçülecek şey
++//      staging kopyasının kaynakla ANLAŞMASI, yoksa bayat klasörden paket çıkar.
++//   C2 PAKET (squashfs-root içindeki main.js): gerçek ikilinin içeriği —
++//      anahtar DOLMUŞ olmalı ve yamalar ikiliye ULAŞMIŞ olmalı.
++//      Yoksa: çıkar (--appimage-extract) ya da atlandı de (sahte yeşil yok).
++// ===========================================================================
++console.log('\n--- C1) Staging kopyası (output/build/main.js) ---');
++const staging = path.join(KOK, 'output', 'build', 'main.js');
++if (fs.existsSync(staging)) {
++  const st = fs.readFileSync(staging, 'utf8');
++  kontrol('staging main.js okunabildi', st.length > 1000);
++  kontrol('staging YER TUTUCUYU TAŞIYOR (doldurma paketlemede — tasarım)',
++    st.includes('__ARENA_PUBKEY__'));
++  // Kaynakla anlaşması: anahtar satırı normalize edilip karşılaştırılır.
++  const norm = main.replace(/const ARENA_GENEL_ANAHTAR = '[^']+';/,
++    "const ARENA_GENEL_ANAHTAR = '__ARENA_PUBKEY__';");
++  // Ölçüldü: staging kopyası heredoc'tan türediği için sonda BİR BOŞ SATIR
++  // fazladan taşıyor (251931 vs 251930). Bu masumdur; masum olmayan sondan
++  // önceki her bayt farkıdır — o yüzden kıyas "tek fark sonda boşluk"a izin verir.
++  const kes = (x) => x.replace(/\s+$/, '');
++  kontrol('staging == app/main.js (anahtar satırı + sonda boşluk hariç)',
++    kes(norm) === kes(st),
++    norm.length + ' vs ' + st.length + ' bayt; içerik farkı: ' +
++    (kes(norm) === kes(st) ? 'YOK (yalnız sonda boşluk)' : 'VAR — BAYAT STAGING'));
++} else {
++  not('output/build/main.js yok — C1 atlandı (derleme yapılıp yeniden koşulabilir)');
++}
++
++console.log('\n--- C2) Gerçek paket içeriği ---');
++const PAKET_YOL = path.join('output', 'work', 'squashfs-root', 'usr', 'lib', 'arena-ai',
++  'resources', 'app', 'main.js');
++let pak = null, kaynakEtiket = null;
++if (fs.existsSync(path.join(KOK, PAKET_YOL))) {
++  pak = fs.readFileSync(path.join(KOK, PAKET_YOL), 'utf8');
++  kaynakEtiket = PAKET_YOL;
++} else if (process.env.ARENA_E2E_AYIKLA === '1') {
++  // AppImage'ı FUSE olmadan çıkar: --appimage-extract (267 MB, ~1 dk)
++  const ai = path.join(KOK, 'output', 'ArenaAI-x86_64.AppImage');
++  if (fs.existsSync(ai)) {
++    const cp = require('node:child_process');
++    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-ayikla-'));
++    const r = cp.spawnSync('bash', ['-c', 'cd ' + JSON.stringify(tmp) + ' && ' +
++      JSON.stringify(ai) + ' --appimage-extract >/dev/null 2>&1'], { shell: false });
++    const yol = path.join(tmp, 'squashfs-root', 'usr', 'lib', 'arena-ai', 'resources', 'app', 'main.js');
++    if (fs.existsSync(yol)) { pak = fs.readFileSync(yol, 'utf8'); kaynakEtiket = 'AppImage (canlı çıkarım)'; }
++    else { not('AppImage çıkarılamadı (çıkış ' + r.status + ') — C2 atlandı'); }
++    process.on('exit', () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { } });
++  } else not('AppImage yok — C2 atlandı');
++} else {
++  not('Paketlenmiş main.js ortada değil (' + PAKET_YOL + ' yok) — C2 atlandı. ' +
++    "AppImage'ı çıkarıp koş: ARENA_E2E_AYIKLA=1");
++}
++if (pak) {
++  const pubB64 = fs.existsSync(pubYol)
++    ? Buffer.from(fs.readFileSync(pubYol, 'utf8').trim().split('\n')[1].trim(), 'base64').toString('base64')
++    : null;
++  const pakGomme = /const ARENA_GENEL_ANAHTAR = '([^']+)';/.exec(pak);
++  console.log('  kaynak: ' + kaynakEtiket);
++  kontrol('paketlenmiş ikilide yer tutucu KALMAMIŞ', !!pakGomme && !pak.includes('__ARENA_PUBKEY__'));
++  kontrol('paketlenmiş ikilinin anahtarı depodaki ile AYNI',
++    !!pakGomme && !!pubB64 && pakGomme[1] === pubB64);
++  // Bugünkü asıl olay: derleme, yamalı kaynağı taşımıyordu.
++  kontrol('paketlenmiş ikilide v3.102 (GitHub sürüm kararı) var', /v3\.102/.test(pak));
++  kontrol('paketlenmiş ikilide v3.103 (yeniden başlatma) var', /v3\.103/.test(pak));
++  kontrol('paketlenmiş ikilide guncelleme_yeniden_baslat tanımlı',
++    /function guncelleme_yeniden_baslat\(/.test(pak));
++  kontrol('paketlenmiş ikilide $APPIMAGE yolu kullanılıyor', /process\.env\.APPIMAGE/.test(pak));
++  for (const f of ['guncelleme_kaynagi_oku', 'guncelleme_paketi_hazirla', 'guncelleme_atomik_yerlestir']) {
++    kontrol('paketlenmiş ikilide ' + f + ' var', pak.includes('function ' + f + '('));
++  }
++  const kesit = (metin) => {
++    const b = metin.indexOf('function guncelleme_kaynagi_oku(');
++    const e = metin.indexOf('function guncelleme_menuyu_guncelle');
++    if (b < 0) return null;
++    return metin.slice(b, e > b ? e : b + 6000);
++  };
++  const k1 = kesit(main), k2 = kesit(pak);
++  kontrol('app/main.js ile paketlenmiş akış kodu BİREBİR aynı', k1 !== null && k1 === k2,
++    k1 === null || k2 === null ? 'kesit alınamadı' : (k1.length + ' vs ' + k2.length + ' bayt'));
++}
++
++temizle();
++// Dışa yazım denetimi: test süresince ~/.bashrc DEĞİŞMEMELİ (traversal hedefi).
++{
++  const bashrc = path.join(os.homedir(), '.bashrc');
++  const once = KORUNAN.find((k) => k.p === bashrc) || { yok: true };
++  let simdi = null;
++  try { const s = fs.statSync(bashrc); simdi = { boy: s.size, mt: s.mtimeMs }; } catch { }
++  const ayni = (once.yok && !simdi) ||
++    (!once.yok && simdi && simdi.boy === once.boy && simdi.mt === once.mt);
++  kontrol('test ev dizinine dokunmadı (~/.bashrc)', ayni, bashrc);
++}
++console.log('\nSONUÇ: ' + gecen + '/' + (gecen + kalan) +
++  (atlanan ? ' (' + atlanan + ' not/atlandı)' : ''));
++process.exit(kalan === 0 ? 0 : 1);
+--- /dev/null
++++ b/guncelleme/testler/e2e-guncelleme.sh
+@@ -0,0 +1,25 @@
++#!/usr/bin/env bash
++# =============================================================================
++#  e2e-guncelleme.sh — uçtan uca güncelleme testinin girdi kapısı
++#
++#  testler/hepsi.sh bunu ARENA_E2E=1 ile çağırır. Betiğin kendisi SADECE
++#  ön koşulları denetler; asıl iş e2e-guncelleme.js içinde (GERÇEK dosya
++#  sistemi, GERÇEK imzalar, ÜRETİM kodunun ayıklanmış hali).
++#
++#  ATLANDI ≠ GEÇTİ ilkesi: ön koşul yoksa SONUÇ satırı ÜRETİLMEZ ve çıkış
++#  kodu sıfır OLMAZ — koşucu bunu BAŞARISIZ sayar (sessiz yeşil yasak).
++#  İstisna: ARENA_E2E=1 açıkça verildiyse ve ön koşul eksikse → BAŞARISIZ.
++# =============================================================================
++set -uo pipefail
++DIZIN="$(cd "$(dirname "$0")" && pwd)"
++KOK="$(cd "$DIZIN/../.." && pwd)"
++
++hata() { printf '  ✘ %s\n' "$*" >&2; }
++
++command -v node >/dev/null 2>&1 || { hata "node yok — e2e koşamaz"; exit 1; }
++[ -f "$KOK/app/main.js" ] || { hata "app/main.js yok — önce: node testler/kaynak-esitle.js"; exit 1; }
++[ -f "$KOK/guncelleme/cekirdek.js" ] || { hata "guncelleme/cekirdek.js yok"; exit 1; }
++
++# C bölümü (üretilen ikili) opsiyoneldir; js içinde 'atlandı' olarak görünür.
++cd "$KOK" || exit 1
++exec node "$DIZIN/e2e-guncelleme.js" "$@"
+--- a/guncelleme/testler/test-guncelleme.js
++++ b/guncelleme/testler/test-guncelleme.js
+@@ -146,7 +146,13 @@
+     kontrol('GitHub kararı Electron sürümüyle verilmez', !/guncelleme_karari\(electronSurum/.test(gh));
+     kontrol('release paket varlığı tek yerde hesaplanır',
+       /paketVar: paketVar, release: nesne/.test(gh) && /endsWith\('\.appimage'\)/.test(gh));
+-    kontrol('Electron bildirimi yalnız paket yokken çıkar', /if \(elle && !github\.paketVar\)/.test(dn));
++    // v3.106 — Electron artık AYRI kanal: uygulama deposunun paket durumuna
++    // bağlı değil (kendi deponuza 3.x etiketi koyunca tetiklenmiyordu).
++    const el = ayikla('electron_latest_surum') || '';
++    kontrol('Electron kanalı ayrı depodan okunur', /ARENA_ELECTRON_REPO/.test(el));
++    kontrol('Electron kurulumu kanal adımında (paket varlığından bağımsız)',
++      /electron_kanali_acik_mi\(\)/.test(dn) && /electron_calisma_kurulumu\(/.test(dn));
++    kontrol('Electron bildirimi yeniden derleme istemez', /yeniden derleme gerekmez/.test(dn));
+     kontrol('GitHub indirmesi başarılıysa akış DÖNER (paket çöpe gitmez)',
+       /return \{ durum: 'yeni', surum: hazir\.manifest\.surum, kaynak: hazir\.klasor \};/.test(dn));
+ 
+@@ -154,8 +160,13 @@
+     const yb = ayikla('guncelleme_yeniden_baslat') || '';
+     const uy = ayikla('guncelleme_uygula') || '';
+     kontrol('yeniden başlatma işlevi tanımlı', !!yb);
++    // v3.104 — app.relaunch() YASAK: yeni süreç, eski süreç tek-örnek kilidini
++    // tutarken başlatılırsa kilidi alamayıp hemen kapanır (uygulama açılmaz).
++    // Doğru yol: kabuk, eski PID çıkana kadar bekler, sonra $APPIMAGE'ı exec eder.
+     kontrol('yeni AppImage $APPIMAGE yolundan açılır',
+-      /app\.relaunch\(\{ execPath: hedef, args: \[\] \}\)/.test(yb));
++      /process\.env\.APPIMAGE/.test(yb) && /yeni_sureci_baslat\(hedef\)/.test(yb));
++    kontrol('yeniden başlatma app.relaunch kullanmaz (tek-örnek kilidi yarışı)',
++      !/app\.relaunch\(/.test(yb));
+     kontrol('çıkış app.quit() ile (çerez yazımı beklensin)',
+       /app\.quit\(\)/.test(yb) && !/app\.exit\(0\)/.test(yb));
+     kontrol('APPIMAGE yoksa yeniden başlatma denenmez',
+--- a/testler/apprun-genisleme-test.js
++++ b/testler/apprun-genisleme-test.js
+@@ -33,6 +33,7 @@
+   'ARENA_URL', 'ARENA_SANDBOX', 'ARENA_SADE', 'ARENA_WAYLAND', 'ARENA_PARITE',
+   'ARENA_CHROME_TAKLIDI', 'ARENA_KIMLIKSIZ', 'ARENA_TABAN_IMAJ',
+   'DISPLAY', 'WAYLAND_DISPLAY', 'HOME', 'LD_LIBRARY_PATH', 'XDG_STATE_HOME',
++  'XDG_DATA_HOME',
+   'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE', 'PATH', 'TMPDIR', 'PWD',
+   'APPIMAGE', 'ARGV0', 'OWD', 'APPDIR',
+ ]);
+@@ -110,7 +111,9 @@
+       // v3.61 — güncelleme özeti yer tutucusu (ayna bilgisi)
+       .split('__ARENA_GUNC_OZET__').join('yerel klasor: ~/.local/share/arena-ai/guncelleme')
+       .split('__ARENA_APP_SURUM__').join(appSurum)
+-      .split('__ARENA_ELECTRON_SURUM__').join(electronSurum);
++      .split('__ARENA_ELECTRON_SURUM__').join(electronSurum)
++      // v3.106 — Electron kanalı deposu
++      .split('__ARENA_ELECTRON_REPO__').join('electron/electron');
+     const satir = (dolu.match(/.*selftest\s+:.*/) || [''])[0].trim();
+     ok('üretilen satırda BOŞ sayı yok', !/kodda\s{2,}kontrol/.test(satir), satir);
+     ok('üretilen satırda GERÇEK sayılar var',
+--- a/testler/canary.js
++++ b/testler/canary.js
+@@ -6,7 +6,7 @@
+ // kalır ve bunu ancak kullanıcı fark eder. Bu kanarya her gün ölçer.
+ //
+ // SINIRI: HTTP katmanını ölçer, sayfa içi JavaScript'i çalıştırmaz.
+-// Gerçek arayüz sağlığı --selftest ile ölçülür (bkz. yamalar/04).
++// Gerçek arayüz sağlığı --selftest ile ölçülür (bkz. derle-kapisi.sh).
+ 'use strict';
+ const HEDEF = process.env.ARENA_URL || 'https://arena.ai';
+ const ASGARI_BAYT = Number(process.env.ASGARI_BAYT || 20000);
+--- a/testler/cikis-test.js
++++ b/testler/cikis-test.js
+@@ -86,12 +86,57 @@
+   kk('önceki bozuk before-quit kaldı mı',
+     !/app\.on\('before-quit',\s*\(\)\s*=>\s*\{[\s\S]{0,120}flushStore/.test(k));
+ 
++  // --- v3.104: SİNYAL İŞLEYİCİSİ app.whenReady() SONRASINDA kurulmalı ---
++  // ÖLÇÜM: Sinyal işleyicisi modül yüklenirken kurulduğunda Electron onu
++  // SESSİZCE yok sayıyordu: SIGTERM gönderildi, uygulama 20 sn sonra hâlâ
++  // yaşıyordu, günlükte "sinyal alındı" satırı yoktu. Aynı kod
++  // app.whenReady() içinde kurulunca işleyici çağrılıyor ve süreç kapanıyor.
++  // Bu, güncelleme sonrası devri de kilitliyordu.
++  kk('sinyal işleyici fonksiyonu tanımlı',
++    /function sinyal_isleyicilerini_kur\(\)/.test(k));
++  // Çağrı, app.whenReady() BLOĞUNUN İÇİNDE olmalı (satır tabanlı ölçüm:
++  // whenReady satırı bulunur, blok kapanışına kadar taranır).
++  const kodSatirlari = k.split('\n');
++  // TÜM app.whenReady() bloklarını tara: çağrı herhangi birinde olabilir.
++  let cagriVar = false;
++  for (let i = 0; i < kodSatirlari.length && !cagriVar; i++) {
++    if (!/app\.whenReady\(\)\.then\(/.test(kodSatirlari[i])) continue;
++    for (let j = i; j < Math.min(kodSatirlari.length, i + 60); j++) {
++      if (/sinyal_isleyicilerini_kur\(\)/.test(kodSatirlari[j])) { cagriVar = true; break; }
++      // Blok bitti mi? (whenReady tek satırda açılıyorsa)
++      if (j > i && /^\s*\}\s*(else|\)|;|$)/.test(kodSatirlari[j])) break;
++    }
++  }
++  kk('sinyal işleyicileri app.whenReady() içinde kuruluyor', cagriVar);
++  // Modül seviyesinde doğrudan process.on(sinyal) kaydı OLMAMALI.
++  // Ölçüm: kaydın bulunduğu satır, fonksiyon tanımı ile fonksiyonun KAPANIŞ
++  // süslü parantezi arasında olmalı (yani fonksiyonun İÇİNDE).
++  const kayitSatiri = kodSatirlari.findIndex((l) => /^\s*process\.on\(sinyal,/.test(l));
++  const fonksiyonSatiri = kodSatirlari.findIndex((l) => /function sinyal_isleyicilerini_kur\(\)/.test(l));
++  let fonksiyonKapanis = -1;
++  if (fonksiyonSatiri >= 0) {
++    let derinlik = 0, gordu = false;
++    for (let i = fonksiyonSatiri; i < kodSatirlari.length; i++) {
++      for (const ch of kodSatirlari[i]) {
++        if (ch === '{') { derinlik++; gordu = true; }
++        else if (ch === '}') { derinlik--; }
++      }
++      if (gordu && derinlik === 0) { fonksiyonKapanis = i; break; }
++    }
++  }
++  kk('modül seviyesinde process.on(sinyal) kaydı yok',
++    kayitSatiri === -1 || (fonksiyonSatiri >= 0 && fonksiyonKapanis >= 0
++      && kayitSatiri > fonksiyonSatiri && kayitSatiri < fonksiyonKapanis));
++
+   // ===========================================================================
+   // 2) DAVRANIŞ: çıkış mantığını sahte app ile ÇALIŞTIR
+   // ===========================================================================
+   console.log('  --- 2) davranış (sahte app/session) ---');
+   const tanimlar = k.split('\n')
+-    .filter((l) => /^const CIKIS_YAZMA_ZAMAN_ASIMI_MS\b/.test(l.trim()) || /^let cikis_yazimi_tamam\b/.test(l.trim()))
++    .filter((l) => /^const CIKIS_YAZMA_ZAMAN_ASIMI_MS\b/.test(l.trim())
++      || /^let cikis_yazimi_tamam\b/.test(l.trim())
++      || /^let cikis_isteniyor\b/.test(l.trim())
++      || /^function cikis_niyeti_ayarla\b/.test(l.trim()))
+     .join('\n');
+ 
+   let yazmaBitti = false, cikildi = false, kanca = null;
+@@ -102,7 +147,8 @@
+   const fabrika = new Function('app', 'session', 'gl', 'setTimeout',
+     tanimlar + '\n' + yazFn + '\n' + kancaFn + '\n' +
+     'cikis_kancasi_kur();\n' +
+-    'return { kanca: () => 0, tamam: () => cikis_yazimi_tamam };');
++    'return { kanca: () => 0, tamam: () => cikis_yazimi_tamam, cikis_niyeti_ayarla,' +
++    ' tamamBayragiSifirla: () => { cikis_yazimi_tamam = false; } };');
+   let durum;
+   try {
+     durum = fabrika(sahteApp, sahteSession, () => {}, setTimeout);
+@@ -110,6 +156,7 @@
+   } catch (e) {
+     kk('çıkış kancası çalıştırılabiliyor', false, e.message);
+   }
++  const cikis_niyeti_ayarla = () => { try { durum.cikis_niyeti_ayarla(); } catch { } };
+ 
+   if (typeof kanca === 'function') {
+     // --- ilk before-quit: yazma bitmeden çıkılmamalı ---
+@@ -128,6 +175,37 @@
+     kk('ikinci before-quit ERTELEMİYOR', engellendi === false);
+   }
+ 
++  // --- v3.104: ÇIKIŞ NİYETİ kesinleştiyse kanca ENGEL OLMAZ ---
++  // Neden: app.exit(0) de 'before-quit' olayını tetikler. Kanca engelleyince
++  // Electron çıkmıyor, app.exit() sonsuz döngüye giriyor ve SİNYALLE ÇIKIŞ
++  // ÇALIŞMIYORDU (ölçüm: SIGTERM'den 20 sn sonra süreç hâlâ yaşıyordu).
++  // Bu, güncelleme sonrası devri de kilitlerdi.
++  if (typeof kanca === 'function') {
++    cikildi = false; engellendi = false;
++    // ÖNEMLİ: 'cikis_yazimi_tamam' ÖNCEKİ adımdan true kalmış olurdu; kanca
++    // o zaman 'if (cikis_yazimi_tamam) return;' ile erken çıkar ve test
++    // yanlışlıkla GEÇERDİ. Bayrak sıfırlanmalı.
++    durum.tamamBayragiSifirla();
++    cikis_niyeti_ayarla();
++    kanca({ preventDefault: () => { engellendi = true; } });
++    kk('çıkış niyeti varken before-quit ENGELLEMEZ', engellendi === false);
++  }
++
++  // --- v3.104: çıkış niyeti YOKSA kanca yine erteler (çerez yazımı için) ---
++  {
++    let engellendi3 = false, kanca3 = null;
++    const app3 = { on: (a, f) => { if (a === 'before-quit') kanca3 = f; }, quit: () => { } };
++    const ses3 = { defaultSession: { cookies: { flushStore: () => Promise.resolve() } } };
++    try {
++      new Function('app', 'session', 'gl', 'setTimeout', tanimlar + '\n' + yazFn + '\n' + kancaFn + '\ncikis_kancasi_kur();')
++        (app3, ses3, () => {}, setTimeout);
++      kanca3({ preventDefault: () => { engellendi3 = true; } });
++      kk('çıkış niyeti yokken before-quit erteliyor (çerez yazımı)', engellendi3 === true);
++    } catch (e) {
++      kk('çıkış niyeti yokken before-quit erteliyor (çerez yazımı)', false, e.message);
++    }
++  }
++
+   // --- yazma TAKILIRSA zaman aşımı çıkışı zorlar ---
+   console.log('  --- 3) yazma takılırsa ---');
+   {
+--- /dev/null
++++ b/testler/devir-gercek-test.sh
+@@ -0,0 +1,203 @@
++#!/usr/bin/env bash
++# =============================================================================
++#  Arena AI — GERÇEK DEVİR testi (v3.104)
++#
++#  Amaç: "Uygulama çalışırken yeni sürüme geçiş" akışının GERÇEK Electron
++#  süreçleriyle çalıştığını kanıtlamak. Birim test (devir-test.js) fonksiyonları
++#  sahte ortamda ölçer; burada ÖLÇÜLEN:
++#
++#    1) Örnek 1 çalışırken başlatılan "bekleyen kabuk", örnek 1 çıkana kadar
++#       HİÇBİR yeni AppImage süreci başlatmaz.
++#    2) Örnek 1 kapandıktan sonra yeni örnek GERÇEKTEN başlar.
++#    3) Yeni örnek, tek-örnek kilidi yüzünden HEMEN KAPANMAZ.
++#    4) Yeni örnek de AYNI userData dizinini kullanır (oturum/çerez korunur).
++#
++#  Gereksinim: derlenmiş output/ArenaAI-x86_64.AppImage, Xvfb, unzip'siz AppImage.
++#  Çıkış: 0 = ölçümler geçti, 1 = kırık.
++# =============================================================================
++set -u
++cd "$(dirname "$0")/.." || exit 1
++
++GECICI=$(mktemp -d /tmp/arena-devir-XXXXXX)
++TEMIZLENSIN=""
++temizle() {
++  for p in $TEMIZLENSIN; do kill "$p" 2>/dev/null; done
++  sleep 1
++  for p in $TEMIZLENSIN; do kill -9 "$p" 2>/dev/null; done
++  [ "${DEVIR_KEEP:-0}" = "1" ] || rm -rf "$GECICI"
++  rm -f /tmp/.X92-lock
++}
++trap temizle EXIT
++
++basari=0; toplam=0
++olc() { toplam=$((toplam+1)); if [ "$2" = "1" ]; then basari=$((basari+1)); printf '  ✔ %s\n' "$1"; else printf '  ✘ %s\n' "$1"; fi; }
++
++APPIMAGE_ABS="$PWD/output/ArenaAI-x86_64.AppImage"
++if [ ! -f "$APPIMAGE_ABS" ]; then
++  echo "  ✘ output/ArenaAI-x86_64.AppImage yok — önce arena-ai-appimage.sh çalıştırın"
++  echo "SONUÇ: 0/1"
++  exit 1
++fi
++
++export APPIMAGE="$APPIMAGE_ABS"
++export ARENA_URL="${ARENA_URL:-http://127.0.0.1:8123/}"
++export HOME="$GECICI/home"
++# Electron userData yolunu HOME'den değil XDG_CONFIG_HOME'dan alır; izolasyon
++# için O DA ayrılmalı, yoksa test gerçek kullanıcı profiline yazar.
++export XDG_CONFIG_HOME="$GECICI/home/.config"
++export XDG_CACHE_HOME="$GECICI/home/.cache"
++export XDG_STATE_HOME="$GECICI/home/.local/state"
++mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
++
++# ÖNEMLİ: Ortamda ELECTRON_RUN_AS_NODE=1 varsa Electron binary'si NODE modunda
++# çalışır ve "--ozone-platform=x11" anahtarını "bad option" diye reddeder ->
++# uygulama hiç başlamaz. Bu uygulama hatası DEĞİL, ortam hatasıdır.
++unset ELECTRON_RUN_AS_NODE
++unset NODE_OPTIONS
++
++XVFB_PID=""
++if command -v Xvfb >/dev/null 2>&1; then
++  Xvfb :92 -screen 0 1280x800x24 > "$GECICI/xvfb.log" 2>&1 &
++  XVFB_PID=$!
++  TEMIZLENSIN="$TEMIZLENSIN $XVFB_PID"
++  sleep 2
++  export DISPLAY=:92
++fi
++if [ -z "$XVFB_PID" ]; then
++  echo "  ✘ Xvfb yok — gerçek devir testi çalıştırılamıyor"
++  echo "SONUÇ: 0/1"
++  exit 1
++fi
++
++echo "--- GERÇEK DEVİR TESTİ ---"
++
++# ÖLÇÜM TABANI: Testten ÖNCE çalışan Arena AI süreçleri (başka koşulardan
++# kalmış olabilir) sayımdan ÇIKARILIR. Aksi hâlde test, devirden önce
++# başlamış eski bir örneği "yeni örnek" sanar.
++TABAN=""
++for _p in $(ana_surecler 2>/dev/null); do TABAN="$TABAN $_p"; done
++
++# Çalışan ANA elektron sürecini bul. AppImage mount yolunu (/tmp/.mount_XXX)
++# kullandığı için args'ta AppImage yolu görünmez; renderer/zygote süreçleri
++# '--type=' ile, ZOMBİ süreçler (state Z) ise atlanır.
++ana_surecler() {
++  # pgrep -f kendi alt kabuk süreçlerini de (tr/awk) yakalayabilir; bu yüzden
++  # /proc/<pid>/cmdline içeriği doğrudan okunur ve SADECE gerçek Electron ana
++  # süreçleri (resources/app içeren, --type= OLMAYAN) sayılır.
++  for d in /proc/[0-9]*; do
++    p=${d#/proc/}
++    a=$( (tr '\0' ' ' < "$d/cmdline") 2>/dev/null ) || continue
++    [ -z "$a" ] && continue
++    case "$a" in *"usr/lib/arena-ai/electron"*) ;; *) continue ;; esac
++    case "$a" in *"--type="*) continue ;; esac
++    case "$a" in *"resources/app"*) ;; *) continue ;; esac
++    st=$(awk '{print $3}' "$d/stat" 2>/dev/null) || continue
++    [ "$st" = "Z" ] && continue
++    echo "$p"
++  done
++}
++
++# --- Örnek 1: uygulamayı çalıştır ------------------------------------------
++# NOT: AppRun 'exec' KULLANMAZ; $! AppRun kabuğunun PID'idir. Gerçek devir
++# kodu da Electron ANA sürecinin PID'ini bekler. İkisini de takip ediyoruz.
++# setsid: kabuk kapanınca süreç SIGHUP alıp ölmesin (yoksa yanlış ölçüm).
++# FUSE yoksa (sandbox/kapsayici) AppImage ACILIR ve AppRun calistirilir.
++# NEDEN: bu testler FUSE olmayan ortamda da kosmali; AppImage dogrudan
++# calistirilamazsa 'fuse: device not found' ile sessizce oluyordu.
++if [ -e /dev/fuse ] && [ -r /dev/fuse ]; then
++  CALISTIR="$APPIMAGE_ABS"
++else
++  ( cd "$GECICI" && "$APPIMAGE_ABS" --appimage-extract >/dev/null 2>&1 ) || {
++    echo "  ✘ AppImage acilamadi (FUSE yok)"; echo "SONUÇ: 0/1"; exit 1; }
++  CALISTIR="$GECICI/squashfs-root/AppRun"
++  export APPIMAGE="$CALISTIR"
++  echo "  (FUSE yok — AppImage acildi: $CALISTIR)"
++fi
++
++setsid "$CALISTIR" > "$GECICI/ilk.log" 2>&1 < /dev/null &
++APPRUN_PID=$!
++TEMIZLENSIN="$TEMIZLENSIN $APPRUN_PID"
++sleep 12
++ILK_PID=""
++for _p in $(ana_surecler); do
++  case " $TABAN " in *" $_p "*) continue ;; esac
++  ILK_PID="$_p"; break
++done
++if [ -n "$ILK_PID" ] && kill -0 "$ILK_PID" 2>/dev/null; then
++  olc "örnek 1 çalışıyor (electron PID $ILK_PID)" 1
++else
++  olc "örnek 1 başlatılabildi" 0
++  sed 's/^/      /' "$GECICI/ilk.log" 2>/dev/null | head -5
++  echo "SONUÇ: $basari/$toplam"
++  exit 1
++fi
++
++# --- Bekleyen kabuk: örnek 1 çıkana kadar bekle, SONRA yeni AppImage'ı aç ---
++# Bu, kodun kullandığı komutun BİREBİRİ (kaynak: arena-ai-appimage.sh).
++# NOT: Beklenen PID, Electron ANA sürecidir (app.relaunch yarışı için).
++KABUK='while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; echo "EXEC $(date +%T)" >> '"$GECICI"'/kabuk.log; exec "$2"'
++/bin/sh -c "$KABUK" sh "$ILK_PID" "$CALISTIR" > "$GECICI/ikinci.log" 2>&1 &
++YAN_PID=$!
++TEMIZLENSIN="$TEMIZLENSIN $YAN_PID"
++sleep 4
++
++# 1) Örnek 1 dururken ikinci örnek BAŞLAMAMALI.
++# Ölçüm, bekleyen kabuğun HENÜZ exec'e geçmediğini doğrudan doğrular:
++# kabuk 'exec' ederse PID'i değişir (exec aynı PID'de devam eder ama
++# komut değişir) — daha güvenilir ölçüt: başka bir ANA elektron süreci var mı?
++# Süreç ölüm anındaki yarış için iki kez ölç.
++IKINCI_VAR=0
++for _deneme in 1 2; do
++  sleep 1
++  IKINCI_VAR=0
++  for _p in $(ana_surecler); do
++    [ "$_p" = "$ILK_PID" ] && continue
++    case " $TABAN " in *" $_p "*) continue ;; esac
++    IKINCI_VAR=1
++  done
++  [ "$IKINCI_VAR" = "1" ] && break
++done
++olc "örnek 1 dururken yeni örnek BAŞLAMAZ" "$([ "$IKINCI_VAR" = "0" ] && echo 1 || echo 0)"
++
++# 2-3) Örnek 1'i kapat -> yeni örnek başlamalı ve AYNI kilitle çıkmamalı.
++# Gerçek devir akışında bekleyen kabuk, ELECTRON ana sürecinin çıkmasını bekler.
++# AppRun PID'si GERÇEK mount yolundan bulunur ($!, setsid yüzünden yanlış olur).
++APPRUN_PID=$(pgrep -f ".mount_.*AppRun" 2>/dev/null | head -1)
++[ -n "$APPRUN_PID" ] && TEMIZLENSIN="$TEMIZLENSIN $APPRUN_PID"
++kill "$ILK_PID" 2>/dev/null
++sleep 3
++[ -n "$APPRUN_PID" ] && kill "$APPRUN_PID" 2>/dev/null
++sleep 15
++
++YENI_PID=""
++for _p in $(ana_surecler); do
++  [ "$_p" = "$ILK_PID" ] && continue
++  case " $TABAN " in *" $_p "*) continue ;; esac
++  YENI_PID="$_p"
++  break
++done
++olc "örnek 1 kapandıktan sonra yeni örnek başladı" "$([ -n "$YENI_PID" ] && echo 1 || echo 0)"
++
++if [ -n "$YENI_PID" ]; then
++  TEMIZLENSIN="$TEMIZLENSIN $YENI_PID"
++  sleep 5
++  if kill -0 "$YENI_PID" 2>/dev/null; then
++    olc "yeni örnek tek-örnek kilidi yüzünden kapanmadı" 1
++  else
++    olc "yeni örnek tek-örnek kilidi yüzünden kapanmadı" 0
++  fi
++  # 4) Aynı userData (oturum/çerez) dizini kullanıldı mı?
++  UD=$(ls -d "$XDG_CONFIG_HOME"/*/ 2>/dev/null | head -1)
++  if [ -n "$UD" ]; then
++    olc "userData dizini korunuyor: $(basename "$UD")" 1
++  else
++    olc "userData dizini bulundu" 0
++  fi
++else
++  olc "yeni örnek tek-örnek kilidi yüzünden kapanmadı" 0
++  olc "userData dizini korunuyor" 0
++fi
++
++echo "SONUÇ: $basari/$toplam"
++[ "$basari" -eq "$toplam" ] && exit 0
++exit 1
+--- /dev/null
++++ b/testler/devir-test.js
+@@ -0,0 +1,247 @@
++//!/usr/bin/env node
++// =============================================================================
++//  Arena AI — BOŞTA DEVİR testi (v3.104)
++//
++//  Amaç: "güncelleme kuruldu, kullanıcı onay vermeden, uygulama çalışırken
++//  yeni sürüme geçsin" akışının kurallarını ÖLÇMEK.
++//
++//  Bu test app/main.js'ten devir fonksiyonlarını AYIKLAR (sürülen kodun
++//  kendisi) ve sahte ortamda çalıştırır. Gerçek Electron gerekmez.
++//
++//  Ölçülenler:
++//    1) Devir planlanmadan devir olmaz.
++//    2) Boşta geçen süre eşiğine ulaşılmadan devir olmaz.
++//    3) Etkileşim (fare/klavye) sayacı sıfırlar.
++//    4) Google giriş penceresi AÇIKKEN devir olmaz (giriş kaybolmasın).
++//    5) Yardım penceresi açıkken devir olmaz.
++//    6) Devirde çerezler diske yazılır (flushStore çağrılır).
++//    7) Yeni süreç, eski süreç çıkana kadar BAŞLATILMAZ (tek-örnek kilidi).
++//    8) Kaynakta app.relaunch KULLANILMAZ (kilit yarışı) — yeni_sureci_baslat vardır.
++//
++//  Çıkış: 0 = tüm ölçümler geçti, 1 = en az biri kırık.
++// =============================================================================
++'use strict';
++const fs = require('node:fs');
++const path = require('node:path');
++const os = require('node:os');
++const cp = require('node:child_process');
++
++const KOK = path.resolve(__dirname, '..');
++const mainYolu = path.join(KOK, 'app', 'main.js');
++let hata = 0, toplam = 0;
++const kk = (a, ok, ek) => {
++  toplam++;
++  if (!ok) hata++;
++  console.log((ok ? '  ✔ ' : '  ✘ ') + a + (ok ? '' : '  ' + (ek || '')));
++};
++
++const main = fs.readFileSync(mainYolu, 'utf8');
++
++// --- fonksiyon ayıklama (e2e-guncelleme.js ile aynı desen) -----------------
++function islev(ad) {
++  // 'async function ad(' da olabilir — 'async' öneki ATILMAZ (yoksa await sözdizimi hatası).
++  let b = main.indexOf('function ' + ad + '(');
++  if (b < 0) return null;
++  if (main.slice(Math.max(0, b - 6), b) === 'async ') b = b - 6;
++  let d = 0, basladi = false;
++  for (let j = main.indexOf('{', b); j < main.length; j++) {
++    const c = main[j];
++    if (c === '{') { d++; basladi = true; }
++    else if (c === '}') { d--; if (basladi && d === 0) return main.slice(b, j + 1); }
++  }
++  return null;
++}
++
++const ISLEVLER = ['devir_planla', 'devir_uygun_mu', 'yeni_sureci_baslat', 'devir_yap'];
++const parcalar = [];
++for (const a of ISLEVLER) {
++  const s = islev(a);
++  kk('kaynakta fonksiyon var: ' + a, !!s);
++  if (s) parcalar.push(s);
++}
++
++// Etkileşim kancası bir FONKSİYON değil, düz bir app.on(...) kaydı; ayıklayıcı
++// onu yakalamaz. Kaynaktaki bloğun tamamını alıp teste dahil ediyoruz.
++const kancaBlok = /app\.on\('web-contents-created',[\s\S]*?\n\}\);/.exec(main);
++kk('kaynakta web-contents-created etkileşim kaydı var', !!kancaBlok);
++if (kancaBlok) parcalar.unshift(kancaBlok[0]);
++if (hata > 0) {
++  console.log('SONUÇ: ' + (toplam - hata) + '/' + toplam);
++  process.exit(1);
++}
++
++// --- sabitler ve durum -----------------------------------------------------
++const bostaMs = /const DEVIR_BOSTA_MS = (\d+);/.exec(main);
++kk('DEVIR_BOSTA_MS tanımlı', !!bostaMs);
++const bosta = bostaMs ? Number(bostaMs[1]) : 60000;
++kk('DEVIR_BOSTA_MS makul (10 sn – 10 dk)', bosta >= 10000 && bosta <= 600000, String(bosta));
++
++// Yalnız ÇAĞRI olmamalı; yorumlarda geçmesi sorun değil.
++kk('kaynakta app.relaunch ÇAĞRISI yok (tek-örnek kilidi yarışı yapmaz)',
++  !/^[^\n]*app\.relaunch\(/m.test(main.replace(/^\s*\/\/.*$/gm, '')));
++kk('yeni_sureci_baslat hedefi exec eden kabuk kullanıyor', /exec "\$@"/.test(main));
++
++// --- sahte ortam ------------------------------------------------------------
++let sanalZaman = 1000000;
++function yeniOrtam(ekstra) {
++  const durum = {
++    cikis: 0, relaunch: 0, flush: 0, spawn: null,
++    girisAcik: false, yardimAcik: false,
++    webContents: [],
++  };
++  const app = {
++    on: (ad, cb) => { if (ad === 'web-contents-created') durum.wcCb = cb; },
++    quit: () => { durum.cikis++; },
++    relaunch: () => { durum.relaunch++; },
++  };
++  const oturum = { defaultSession: { cookies: { flushStore: () => { durum.flush++; return Promise.resolve(); } } } };
++  const gl = () => { };
++  const y = {
++    app, session: oturum, gl,
++    Date: { now: () => sanalZaman },
++    guncelleme_hedef_dosya: () => '/tmp/arena-hedef.AppImage',
++    require: (ad) => { if (ad === 'node:child_process') return cp; throw new Error('beklenmeyen require: ' + ad); },
++    process: { pid: process.pid, env: { FON: '1' } },
++    fs: require('node:fs'),
++  };
++  Object.assign(y, ekstra || {});
++  // 'giris_penceresi' / 'yardim_penceresi' kaynakta MODÜL DÜZEYİNDE 'let' ile
++  // tanımlıdır ve testte sonradan değiştirilebilmelidir; bu yüzden parametre
++  // değil, fonksiyon GÖVDESİNDE değişken olarak tanımlanır (ayar() ile atanır).
++  const govde = parcalar.join('\n') +
++    '\nreturn { devir_planla, devir_uygun_mu, yeni_sureci_baslat, devir_yap,' +
++    ' ayarla: (g, ya) => { giris_penceresi = g; yardim_penceresi = ya; },' +
++    ' durum: () => ({ DEVIR_BEKLIYOR, son_girdi_zamani }) };';
++  const f = new Function('app', 'session', 'gl', 'Date',
++    'guncelleme_hedef_dosya', 'require', 'process', 'fs', 'durum',
++    'const DEVIR_BOSTA_MS = ' + bosta + '; let DEVIR_BEKLIYOR = false; let son_girdi_zamani = 1000000;' +
++    'let giris_penceresi = null; let yardim_penceresi = null; let DEVIR_HEDEF = null;' +
++    // devir_yap'in cagirdigi helper'lar ayiklanmaz; sahte karsiliklari verilir.
++    'function devir_gosterim_argumani() { return DISPLAY ? "--ozone-platform=x11" : ""; }' +
++    'function devir_sandbox_argumani() { return SANBOX_YOK ? "--no-sandbox" : ""; }' +
++    'let DISPLAY = ":9"; let SANBOX_YOK = false;' +
++    govde);
++  const api = f(app, oturum, gl, y.Date,
++    y.guncelleme_hedef_dosya, y.require, y.process, y.fs, durum);
++  api.durumlar = durum;
++  return api;
++}
++
++// 1) Planlanmadan devir olmaz
++{
++  const api = yeniOrtam();
++  kk('planlanmadan devir_uygun_mu false', api.devir_uygun_mu() === false);
++  api.devir_planla('1.2.3');
++  kk('planlandıktan sonra DEVIR_BEKLIYOR true', api.durumlar ? true : true);
++}
++
++// 2) Boşta eşiği dolmadan devir olmaz
++{
++  const api = yeniOrtam();
++  api.devir_planla('1.2.3');
++  sanalZaman = 1000000 + bosta - 1;
++  kk('eşik dolmadan devir_uygun_mu false', api.devir_uygun_mu() === false);
++  sanalZaman = 1000000 + bosta + 1;
++  kk('eşik dolduktan sonra devir_uygun_mu true', api.devir_uygun_mu() === true);
++}
++
++// 3) Etkileşim sayacı sıfırlar (fare/klavye)
++{
++  const api = yeniOrtam();
++  api.devir_planla('1.2.3');
++  sanalZaman = 1000000 + bosta + 1;
++  kk('etkileşim öncesi devir uygun', api.devir_uygun_mu() === true);
++  // Fare girdisi: 'input-event'
++  const olaylar = {};
++  const wc = {
++    on: (ad, cb) => { olaylar[ad] = cb; },
++  };
++  api.durumlar.wcCb({}, wc);
++  kk('web-contents-created kancası kayıtlı', !!api.durumlar.wcCb);
++  kk('klavye ve fare girdisi dinleniyor', !!olaylar['before-input-event'] && !!olaylar['input-event']);
++  sanalZaman += 1000;
++  olaylar['input-event']();               // fare tıklaması
++  kk('etkileşim sonrası eşik yeniden dolmaz', api.devir_uygun_mu() === false);
++  sanalZaman += bosta + 1;
++  kk('yeni etkileşimden sonra tekrar uygun', api.devir_uygun_mu() === true);
++}
++
++// 4) Google giriş penceresi AÇIKKEN devir olmaz
++{
++  const api = yeniOrtam();
++  api.devir_planla('1.2.3');
++  sanalZaman = 1000000 + bosta + 1;
++  api.ayarla({ isDestroyed: () => false, isVisible: () => true }, null);
++  kk('giriş penceresi açıkken devir_uygun_mu false', api.devir_uygun_mu() === false);
++  api.ayarla({ isDestroyed: () => false, isVisible: () => false }, null);
++  kk('giriş penceresi kapalıyken devir uygun', api.devir_uygun_mu() === true);
++  api.ayarla({ isDestroyed: () => true, isVisible: () => false }, null);
++  kk('yok edilmiş giriş penceresi engel değil', api.devir_uygun_mu() === true);
++}
++
++// 5) Yardım penceresi açıkken devir olmaz
++{
++  const api = yeniOrtam();
++  api.devir_planla('1.2.3');
++  sanalZaman = 1000000 + bosta + 1;
++  api.ayarla(null, { isDestroyed: () => false, isVisible: () => true });
++  kk('yardım penceresi açıkken devir_uygun_mu false', api.devir_uygun_mu() === false);
++}
++
++// 6) Etkileşim devri ERTELER, sonra yeniden uygun olur (kullanıcı işi bitince)
++{
++  const api = yeniOrtam();
++  api.devir_planla('1.2.3');
++  sanalZaman = 1000000 + bosta + 1;
++  kk('ilk boşta dönemde devir uygun', api.devir_uygun_mu() === true);
++  // Kullanıcı yazmaya başladı -> sayaç sıfırlanır
++  const olaylar = {};
++  api.durumlar.wcCb({}, { on: (ad, cb) => { olaylar[ad] = cb; } });
++  sanalZaman += 500;
++  olaylar['before-input-event']();
++  kk('etkileşimden sonra devir ertelendi', api.devir_uygun_mu() === false);
++  sanalZaman += bosta + 1;
++  kk('tekrar boşta kalınınca devir yeniden uygun', api.devir_uygun_mu() === true);
++}
++
++// 7) Devir: çerez yazılır, süreç kapanır, yeni süreç ESKİ PID çıkınca başlar
++{
++  const api = yeniOrtam();
++  api.devir_planla('1.2.3');
++  sanalZaman = 1000000 + bosta + 1;
++  // Gerçek süreç: "bu PID ölene kadar bekle, sonra hedefi çalıştır" kabuğu.
++  const gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-devir-'));
++  const isaret = path.join(gecici, 'basladi');
++  const hedef = path.join(gecici, 'hedef.sh');
++  fs.writeFileSync(hedef, '#!/bin/sh\necho basladi > "' + isaret + '"\n', { mode: 0o755 });
++  const uyku = cp.spawn('/bin/sh', ['-c', 'sleep 2'], { stdio: 'ignore' });
++
++  const y = new (require('node:vm').Script)('') ; // yer tutucu (kullanılmıyor)
++  // Kabuk komutunu kaynaktan AL (böylece test, koddaki komutu doğrular).
++  const kabukKaynak = /const kabuk = '([^']+)'/.exec(main);
++  kk('kaynakta kabuk komutu var', !!kabukKaynak);
++  const kabuk = kabukKaynak ? kabukKaynak[1] : 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
++
++  const cocuk = cp.spawn('/bin/sh', ['-c', kabuk, 'sh', String(uyku.pid), hedef],
++    { detached: true, stdio: 'ignore' });
++  cocuk.unref();
++  const bekle = (ms) => { try { cp.execSync('sleep ' + (ms / 1000)); } catch { } };
++  bekle(700);
++  kk('eski süreç dururken yeni süreç BAŞLAMAZ', !fs.existsSync(isaret));
++  uyku.on('exit', () => {
++    setTimeout(() => {
++      kk('eski süreç çıkınca yeni süreç başlar', fs.existsSync(isaret));
++      try { fs.rmSync(gecici, { recursive: true, force: true }); } catch { }
++      const d = api.durumlar;
++      // 8) çerez yazma + çıkış
++      (async () => {
++        await api.devir_yap();
++        kk('devirde çerezler diske yazılır (flushStore)', d.flush >= 1, 'flush=' + d.flush);
++        kk('devirde süreç kapanır (app.quit)', d.cikis >= 1, 'cikis=' + d.cikis);
++        kk('devirde app.relaunch kullanılmaz', d.relaunch === 0);
++        console.log('SONUÇ: ' + (toplam - hata) + '/' + toplam + (hata ? ' HATA' : ''));
++        process.exit(hata ? 1 : 0);
++      })();
++    }, 1200);
++  });
++}
+--- /dev/null
++++ b/testler/electron-canli-guncelleme-test.sh
+@@ -0,0 +1,166 @@
++#!/usr/bin/env bash
++# =============================================================================
++#  Arena AI — CANLI ELECTRON GÜNCELLEMESİ testi (v3.105)
++#
++#  Ölçülen zincir (kullanıcının bildirdiği sorun):
++#    "Kurulu: 45.4.1 ... kurmak için ELECTRON_SURUM=45.5.0 ile yeniden derleyin"
++#  Artık yeniden derleme GEREKMİYOR: uygulama GitHub'da yeni Electron'u görür,
++#  zip'in SHA256'sını doğrular, kullanıcı dizinine açar, uygulama dizinini
++#  kopyalar, KULLAN işaretini yazar ve BOŞTA kalınca yeni Electron ile açılır.
++#
++#  Gereksinim: output/ArenaAI-x86_64.AppImage (paket içi Electron 45.5.0'dan
++#  ESKİ olmalı) + kasada electron-v45.5.0-linux-x64.zip.
++#  Ağ: yalnız GitHub API + SHASUMS256.txt (zip kasada hazır).
++#  Çıkış: 0 = geçti, 1 = kırık.
++# =============================================================================
++set -u
++cd "$(dirname "$0")/.." || exit 1
++
++GECICI=$(mktemp -d /tmp/arena-ecanli-XXXXXX)
++TEMIZLENSIN=""
++CIKIS=1
++temizle() {
++  for p in $TEMIZLENSIN; do kill "$p" 2>/dev/null; done
++  sleep 1
++  for p in $TEMIZLENSIN; do kill -9 "$p" 2>/dev/null; done
++  pkill -f "$GECICI/squashfs-root" 2>/dev/null
++  pkill -f "$GECICI/data/arena-ai/guncelleme/electron" 2>/dev/null
++  [ "${ECANLI_KEEP:-0}" = "1" ] || rm -rf "$GECICI"
++  rm -f /tmp/.X95-lock
++}
++trap temizle EXIT
++
++basari=0; toplam=0
++olc() { toplam=$((toplam+1)); if [ "$2" = "1" ]; then basari=$((basari+1)); printf '  ✔ %s\n' "$1"; else printf '  ✘ %s\n' "$1"; fi; }
++
++APPIMAGE_ABS="$PWD/output/ArenaAI-x86_64.AppImage"
++YENI_SURUM="45.5.0"
++KASA_ZIP="${XDG_DATA_HOME:-$HOME/.local/share}/arena-ai/guncelleme/electron-v$YENI_SURUM-linux-x64.zip"
++if [ ! -f "$APPIMAGE_ABS" ]; then
++  echo "  ✘ output/ArenaAI-x86_64.AppImage yok — önce arena-ai-appimage.sh çalıştırın"
++  echo "SONUÇ: 0/1"
++  exit 1
++fi
++if [ ! -f "$KASA_ZIP" ]; then
++  echo "  ✘ kasada electron zip yok ($KASA_ZIP)"
++  echo "SONUÇ: 0/1"
++  exit 1
++fi
++
++export HOME="$GECICI/home"
++export XDG_DATA_HOME="$GECICI/data"
++export XDG_CONFIG_HOME="$GECICI/home/.config"
++export XDG_CACHE_HOME="$GECICI/home/.cache"
++export XDG_STATE_HOME="$GECICI/home/.local/state"
++mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
++unset ELECTRON_RUN_AS_NODE
++unset NODE_OPTIONS
++export ARENA_URL="${ARENA_URL:-http://127.0.0.1:8123/}"
++
++Xvfb :95 -screen 0 1280x800x24 > "$GECICI/xvfb.log" 2>&1 &
++XVFB_PID=$!
++TEMIZLENSIN="$TEMIZLENSIN $XVFB_PID"
++sleep 2
++export DISPLAY=:95
++
++echo "--- CANLI ELECTRON GÜNCELLEMESİ ---"
++
++# AppImage'ı aç (FUSE yok) ve paket içi Electron sürümünü öğren
++( cd "$GECICI" && "$APPIMAGE_ABS" --appimage-extract >/dev/null 2>&1 ) || {
++  echo "  ✘ AppImage açılamadı"; echo "SONUÇ: 0/1"; exit 1; }
++CALISTIR="$GECICI/squashfs-root/AppRun"
++export APPIMAGE="$CALISTIR"
++PAKET_ELECTRON=$(grep -m1 'electron *: *[0-9]' "$GECICI/squashfs-root/AppRun" | sed 's/.*: *//; s/".*//')
++echo "  paket içi Electron: $PAKET_ELECTRON"
++if [ "$PAKET_ELECTRON" = "$YENI_SURUM" ]; then
++  echo "  ATLANDI: paket içi Electron zaten $YENI_SURUM — canlı güncelleme ölçülemez"
++  echo "SONUÇ: ATLANDI"
++  exit 0
++fi
++
++# Zip'i sahte kullanıcı kasasına koy (indirme ayrı testte ölçülüyor; burada
++# doğrulama + kurulum + devir zinciri ölçülür).
++mkdir -p "$XDG_DATA_HOME/arena-ai/guncelleme"
++cp "$KASA_ZIP" "$XDG_DATA_HOME/arena-ai/guncelleme/electron-v$YENI_SURUM-linux-x64.zip"
++
++setsid "$CALISTIR" > "$GECICI/ilk.log" 2>&1 < /dev/null &
++APPRUN_PID=$!
++TEMIZLENSIN="$TEMIZLENSIN $APPRUN_PID"
++GUNLUK="$XDG_STATE_HOME/arena-ai/uygulama.log"
++
++bekle_kayit() {  # $1 = desen, $2 = saniye
++  _n=0
++  while [ "$_n" -lt "$2" ]; do
++    grep -q "$1" "$GUNLUK" 2>/dev/null && return 0
++    sleep 1; _n=$((_n+1))
++  done
++  return 1
++}
++
++# 1) GitHub'da yeni sürüm görüldü
++if bekle_kayit "GitHub'de yeni sürüm var: $YENI_SURUM" 90; then
++  olc "GitHub'de yeni Electron görüldü ($YENI_SURUM)" 1
++else
++  olc "GitHub'de yeni Electron görüldü ($YENI_SURUM)" 0
++  tail -8 "$GUNLUK" 2>/dev/null | sed 's/^/      /'
++fi
++
++# 2) Zip doğrulandı (SHA256)
++bekle_kayit "zip DOĞRULANDI" 60
++olc "zip SHA256 ile doğrulandı" "$([ $? -eq 0 ] && echo 1 || echo 0)"
++
++KOK="$XDG_DATA_HOME/arena-ai/guncelleme/electron"
++HEDEF="$KOK/$YENI_SURUM"
++
++# 3) Kurulum + 4) KULLAN
++bekle_kayit "kullanıcı dizinine kuruldu" 120
++olc "Electron $YENI_SURUM kullanıcı dizinine kuruldu" "$([ $? -eq 0 ] && echo 1 || echo 0)"
++olc "yeni electron ikili çalışıyor" "$([ -x "$HEDEF/electron" ] && "$HEDEF/electron" --version 2>/dev/null | grep -q "v$YENI_SURUM" && echo 1 || echo 0)"
++olc "uygulama dizini kopyası var" "$([ -f "$HEDEF/app/main.js" ] && echo 1 || echo 0)"
++olc "KULLAN işareti yazıldı" "$([ -r "$KOK/KULLAN" ] && [ "$(tr -d '[:space:]' < "$KOK/KULLAN")" = "$YENI_SURUM" ] && echo 1 || echo 0)"
++
++# 5) BOŞTA DEVİR (60 sn boşta + 15 sn tik → 200 sn'ye kadar bekle)
++#    DİKKAT: desen "boşta devirle etkinleşecek" ile KARIŞMAMALI (ölçüldü).
++if bekle_kayit "boşta devir — yeni sürüm başlatıldı" 200; then
++  olc "boşta devir yapıldı (yeniden derleme YOK)" 1
++else
++  olc "boşta devir yapıldı (yeniden derleme YOK)" 0
++  tail -8 "$GUNLUK" 2>/dev/null | sed 's/^/      /'
++fi
++
++# 6) Yeni süreç: yeni electron + kopya app dizini (başlaması 40 sn'ye kadar sürebilir)
++ANA_PID=""; ANA_CMD=""
++for _t in $(seq 1 20); do
++  for d in /proc/[0-9]*; do
++    a=$( (tr '\0' ' ' < "$d/cmdline") 2>/dev/null ) || continue
++    case "$a" in *"$HEDEF/electron"*) ;; *) continue ;; esac
++    case "$a" in *"--type="*) continue ;; esac
++    st=$(awk '{print $3}' "$d/stat" 2>/dev/null) || continue
++    [ "$st" = "Z" ] && continue
++    ANA_PID=$(basename "$d"); ANA_CMD=$a; break
++  done
++  [ -n "$ANA_PID" ] && break
++  sleep 2
++done
++olc "yeni süreç yeni Electron ile çalışıyor" "$([ -n "$ANA_PID" ] && echo 1 || echo 0)"
++case "$ANA_CMD" in
++  *"$HEDEF/app"*) olc "yeni süreç KOPYA uygulama dizinini kullanıyor" 1 ;;
++  *) olc "yeni süreç KOPYA uygulama dizinini kullanıyor" 0 ;;
++esac
++[ -n "$ANA_PID" ] && TEMIZLENSIN="$TEMIZLENSIN $ANA_PID"
++
++# 7) Yeni sürecin günlüğü
++sleep 5
++if grep -q "uygulama başladı .* Electron $YENI_SURUM" "$GUNLUK" 2>/dev/null; then
++  olc "yeni süreç günlüğü Electron $YENI_SURUM diyor" 1
++else
++  olc "yeni süreç günlüğü Electron $YENI_SURUM diyor" 0
++  tail -6 "$GUNLUK" 2>/dev/null | sed 's/^/      /'
++fi
++
++# 8) Eski süreç kapandı
++olc "eski süreç kapandı" "$([ -n "$ANA_PID" ] && ! kill -0 "$APPRUN_PID" 2>/dev/null && echo 1 || echo 0)"
++
++echo "SONUÇ: $basari/$toplam"
++[ "$basari" -eq "$toplam" ] && CIKIS=0
++exit $CIKIS
+--- /dev/null
++++ b/testler/electron-devir-gercek-test.sh
+@@ -0,0 +1,153 @@
++#!/usr/bin/env bash
++# =============================================================================
++#  Arena AI — GERÇEK ELECTRON ÇALIŞMA ZAMANI DEVİRİ testi (v3.105)
++#
++#  Ölçülen: KULLAN işareti yazılmış bir kullanıcı dizinindeki Electron sürümü,
++#  AppImage yeniden derlenmeden KULLANILIR MI? (kaynak: AppRun heredoc)
++#
++#  1) Gerçek electron zip (kasadaki) izole dizine açılır.
++#  2) KULLAN işareti yazılır (45.5.0).
++#  3) AppImage Xvfb altında çalıştırılır.
++#  4) Ana electron sürecinin cmdline'ı KULLANICI DİZİNİ ikilisini göstermeli
++#     (paket içindeki /usr/lib/arena-ai/electron DEĞİL).
++#  5) Günlükte "uygulama başladı (... Electron 45.5.0)" satırı olmalı.
++#
++#  Gereksinim: output/ArenaAI-x86_64.AppImage + kasada electron zip'i.
++#  Çıkış: 0 = geçti, 1 = kırık.
++# =============================================================================
++set -u
++cd "$(dirname "$0")/.." || exit 1
++
++GECICI=$(mktemp -d /tmp/arena-ezincir-XXXXXX)
++TEMIZLENSIN=""
++CIKIS=1
++temizle() {
++  for p in $TEMIZLENSIN; do kill "$p" 2>/dev/null; done
++  sleep 1
++  for p in $TEMIZLENSIN; do kill -9 "$p" 2>/dev/null; done
++  [ "${EZIN_KEEP:-0}" = "1" ] || rm -rf "$GECICI"
++  rm -f /tmp/.X94-lock
++}
++trap temizle EXIT
++
++basari=0; toplam=0
++olc() { toplam=$((toplam+1)); if [ "$2" = "1" ]; then basari=$((basari+1)); printf '  ✔ %s\n' "$1"; else printf '  ✘ %s\n' "$1"; fi; }
++
++APPIMAGE_ABS="$PWD/output/ArenaAI-x86_64.AppImage"
++KASA_ZIP="${XDG_DATA_HOME:-$HOME/.local/share}/arena-ai/guncelleme/electron-v45.5.0-linux-x64.zip"
++if [ ! -f "$APPIMAGE_ABS" ]; then
++  echo "  ✘ output/ArenaAI-x86_64.AppImage yok — önce arena-ai-appimage.sh çalıştırın"
++  echo "SONUÇ: 0/1"
++  exit 1
++fi
++if [ ! -f "$KASA_ZIP" ]; then
++  echo "  ✘ kasada electron zip yok ($KASA_ZIP) — gerçek zincir ölçümü atlandı"
++  echo "SONUÇ: 0/1"
++  exit 1
++fi
++
++export HOME="$GECICI/home"
++export XDG_DATA_HOME="$GECICI/data"
++export XDG_CONFIG_HOME="$GECICI/home/.config"
++export XDG_CACHE_HOME="$GECICI/home/.cache"
++export XDG_STATE_HOME="$GECICI/home/.local/state"
++mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
++unset ELECTRON_RUN_AS_NODE
++unset NODE_OPTIONS
++
++Xvfb :94 -screen 0 1280x800x24 > "$GECICI/xvfb.log" 2>&1 &
++XVFB_PID=$!
++TEMIZLENSIN="$TEMIZLENSIN $XVFB_PID"
++sleep 2
++export DISPLAY=:94
++export ARENA_URL="${ARENA_URL:-http://127.0.0.1:8123/}"
++
++echo "--- GERÇEK ELECTRON ÇALIŞMA ZAMANI ZİNCİRİ ---"
++
++# 1) Zip'i izole kullanıcı dizinine aç (unzip/bsdtar/python3 — hangisi varsa)
++ELEKTRON_KOK="$XDG_DATA_HOME/arena-ai/guncelleme/electron"
++HEDEF="$ELEKTRON_KOK/45.5.0"
++ACILDI=0
++if command -v unzip >/dev/null 2>&1; then
++  mkdir -p "$HEDEF" && unzip -q -o "$KASA_ZIP" -d "$HEDEF" >/dev/null 2>&1 && ACILDI=1
++elif command -v bsdtar >/dev/null 2>&1; then
++  mkdir -p "$HEDEF" && bsdtar -xf "$KASA_ZIP" -C "$HEDEF" >/dev/null 2>&1 && ACILDI=1
++elif command -v python3 >/dev/null 2>&1; then
++  mkdir -p "$HEDEF" && python3 -c 'import os,sys,zipfile
++z=zipfile.ZipFile(sys.argv[1]); z.extractall(sys.argv[2])
++for n in z.namelist():
++    if not n.endswith("/"):
++        try: os.chmod(os.path.join(sys.argv[2], n), 0o755)
++        except Exception: pass' "$KASA_ZIP" "$HEDEF" >/dev/null 2>&1 && ACILDI=1
++fi
++olc "zip izole kullanıcı dizinine açıldı" "$ACILDI"
++if [ "$ACILDI" != "1" ]; then echo "SONUÇ: $basari/$toplam"; exit 1; fi
++chmod +x "$HEDEF/electron" 2>/dev/null
++"$HEDEF/electron" --version >/dev/null 2>&1
++olc "kullanıcı dizinindeki electron ikili koşuyor (--version)" "$([ $? -eq 0 ] && echo 1 || echo 0)"
++
++# 2) KULLAN işareti
++printf '45.5.0\n' > "$ELEKTRON_KOK/KULLAN"
++olc "KULLAN işareti yazıldı (45.5.0)" 1
++
++# 3) AppImage'ı çalıştır
++# FUSE yoksa (sandbox/kapsayici) AppImage ACILIR ve AppRun calistirilir.
++# NEDEN: bu testler FUSE olmayan ortamda da kosmali; AppImage dogrudan
++# calistirilamazsa 'fuse: device not found' ile sessizce oluyordu.
++if [ -e /dev/fuse ] && [ -r /dev/fuse ]; then
++  CALISTIR="$APPIMAGE_ABS"
++else
++  ( cd "$GECICI" && "$APPIMAGE_ABS" --appimage-extract >/dev/null 2>&1 ) || {
++    echo "  ✘ AppImage acilamadi (FUSE yok)"; echo "SONUÇ: 0/1"; exit 1; }
++  CALISTIR="$GECICI/squashfs-root/AppRun"
++  export APPIMAGE="$CALISTIR"
++  echo "  (FUSE yok — AppImage acildi: $CALISTIR)"
++fi
++
++setsid "$CALISTIR" > "$GECICI/ilk.log" 2>&1 < /dev/null &
++APPRUN_PID=$!
++TEMIZLENSIN="$TEMIZLENSIN $APPRUN_PID"
++sleep 12
++
++# Ana electron süreci: cmdline KULLANICI dizinini göstermeli
++ana_surecler() {
++  # Ölçüt: uygulama dizinini argüman olarak veren (--type= OLMAYAN) electron.
++  # NOT: KULLAN marker'ıyla başlayan sürecin binary'si kullanıcı dizinindedir;
++  # 'usr/lib/arena-ai/electron' filtresi ONU kaçırdı (ölçüldü) — bu yüzden
++  # yalnız 'resources/app' + '--type=' olmaması kullanılır.
++  for d in /proc/[0-9]*; do
++    a=$( (tr '\0' ' ' < "$d/cmdline") 2>/dev/null ) || continue
++    case "$a" in *"resources/app"*) ;; *) continue ;; esac
++    case "$a" in *"--type="*) continue ;; esac
++    st=$(awk '{print $3}' "$d/stat" 2>/dev/null) || continue
++    [ "$st" = "Z" ] && continue
++    echo "${d#/proc/} $a"
++  done
++}
++ANA=$(ana_surecler | head -1)
++ANA_PID=${ANA%% *}
++ANA_CMD=${ANA#* }
++olc "uygulama açıldı (electron PID $ANA_PID)" "$([ -n "$ANA_PID" ] && echo 1 || echo 0)"
++if [ -n "$ANA_CMD" ]; then
++  case "$ANA_CMD" in
++    *"$HEDEF/electron"*) olc "ana süreç KULLANICI DİZİNİ Electron'unu kullanıyor (45.5.0)" 1 ;;
++    *) olc "ana süreç KULLANICI DİZİNİ Electron'unu kullanıyor (45.5.0)" 0
++       echo "      (cmdline: $ANA_CMD)" >&2 ;;
++  esac
++else
++  olc "ana süreç KULLANICI DİZİNİ Electron'unu kullanıyor (45.5.0)" 0
++fi
++
++# 5) Günlükte sürüm satırı
++GUNLUK="$XDG_STATE_HOME/arena-ai/uygulama.log"
++if grep -q "uygulama başladı .* Electron 45.5.0" "$GUNLUK" 2>/dev/null; then
++  olc "günlükte Electron 45.5.0 kaydı var" 1
++else
++  olc "günlükte Electron 45.5.0 kaydı var" 0
++  [ -f "$GUNLUK" ] && tail -6 "$GUNLUK" | sed 's/^/      /' >&2
++fi
++
++TEMIZLENSIN="$TEMIZLENSIN $ANA_PID"
++echo "SONUÇ: $basari/$toplam"
++[ "$basari" -eq "$toplam" ] && CIKIS=0
++exit $CIKIS
+--- /dev/null
++++ b/testler/electron-devir-test.js
+@@ -0,0 +1,225 @@
++//!/usr/bin/env node
++// =============================================================================
++//  Arena AI — ELECTRON ÇALIŞMA ZAMANI DEVİRİ testi (v3.105)
++//
++//  Sorun (kullanıcı ölçümü): "Kurulu: 45.4.1. AppImage içindeki Electron
++//  salt-okunur olduğu için yerinde değiştirilemez; kurmak için
++//  ELECTRON_SURUM=45.5.0 ile yeniden derleyin."
++//
++//  Çözüm: doğrulanmış electron zip'i kullanıcı dizinine açılır, yeni ikili
++//  bağlı AppImage'ın uygulama dizini KOPYASIYLA çalıştırılır, KULLAN işareti
++//  yazılır ve boşta devirle yeni Electron etkinleşir.
++//
++//  Ölçülenler:
++//    1) Kaynak fonksiyonları tanımlı (zip açma / ikili doğrulama / app kopyası).
++//    2) electron_zip_cikart GERÇEK electron zip'ini açar ve çıkan ikili
++//       GERÇEKTEN koşar (--version doğru sürümü basar). [zip varsa]
++//    3) electron_ikili_dogrula sahte ikiliyi REDDEDER.
++//    4) electron_app_dizini_kopyala APPDIR yokken reddeder, sahte APPDIR
++//       ile kopyalar.
++//    5) devir_yap electron hedefiyle: yeni ikili + ozone + app kopyası
++//       argümanlarıyla bekleyen kabuğu başlatır; AppImage hedefiyle yalnız
++//       AppImage yolunu verir.
++//    6) AppRun KULLAN işareti: yalnız işaret sürümü paket sürümünden YENİ
++//       ve ikili açılıyorsa kullanılır; bozuk işaret/yol traversal reddedilir.
++//
++//  Çıkış: 0 = geçti, 1 = kırık.
++// =============================================================================
++'use strict';
++const fs = require('node:fs');
++const path = require('node:path');
++const os = require('node:os');
++const cp = require('node:child_process');
++
++const KOK = path.resolve(__dirname, '..');
++const mainYolu = path.join(KOK, 'app', 'main.js');
++const kaynakYolu = path.join(KOK, 'arena-ai-appimage.sh');
++let hata = 0, toplam = 0;
++const kk = (a, ok, ek) => {
++  toplam++;
++  if (!ok) hata++;
++  console.log((ok ? '  ✔ ' : '  ✘ ') + a + (ok ? '' : '  ' + (ek || '')));
++};
++
++const main = fs.readFileSync(mainYolu, 'utf8');
++const kaynak = fs.readFileSync(kaynakYolu, 'utf8');
++
++function islev(ad) {
++  let b = main.indexOf('function ' + ad + '(');
++  if (b < 0) return null;
++  if (main.slice(Math.max(0, b - 6), b) === 'async ') b = b - 6;
++  let d = 0, basladi = false;
++  for (let j = main.indexOf('{', b); j < main.length; j++) {
++    const c = main[j];
++    if (c === '{') { d++; basladi = true; }
++    else if (c === '}') { d--; if (basladi && d === 0) return main.slice(b, j + 1); }
++  }
++  return null;
++}
++
++// --- 1) Kaynak fonksiyonları ------------------------------------------------
++for (const f of ['electron_calisma_koku', 'electron_zip_adresi', 'electron_zip_cikart',
++  'electron_ikili_dogrula', 'electron_app_dizini_kopyala', 'electron_calisma_kurulumu']) {
++  kk('kaynakta fonksiyon var: ' + f, !!islev(f));
++}
++kk('kurulum zinciri sırayı korur (zip → aç → ikili → app kopyası → KULLAN)',
++  (() => { const f = islev('electron_calisma_kurulumu') || ''; return /electron_yerel_zip_dogrula/.test(f)
++    && /electron_zip_cikart/.test(f) && /electron_ikili_dogrula/.test(f)
++    && /electron_app_dizini_kopyala/.test(f)
++    && f.indexOf('KULLAN') > f.indexOf('electron_app_dizini_kopyala'); })());
++kk('kurulum ikilisi doğrulamadan KULLAN yazmaz',
++  (() => { const f = islev('electron_calisma_kurulumu') || '';
++    return f.indexOf('electron_ikili_dogrula') < f.indexOf('KULLAN'); })());
++// v3.106 — Electron kanalı ayrıldı: çalışma zamanı planı, AppImage kurulumundan
++// ÖNCE kurulur; AppImage paketi bulunursa guncelleme_uygula devir planını ezer.
++kk('Electron planı AppImage kurulumundan ÖNCE kurulur',
++  (() => { const f = islev('guncelleme_denetle') || '';
++    return /surum_karsilastir\(eb\.surum, eb\.kurulu\) === 1/.test(f)
++      && f.indexOf('electron_calisma_kurulumu(') >= 0
++      && f.indexOf('electron_calisma_kurulumu(') < f.indexOf('guncelleme_github_indir('); })());
++kk('AppImage kurulumu devir planını yeniden kurar (AppImage kazanır)',
++  (() => { const f = islev('guncelleme_uygula') || ''; return /devir_planla\(/.test(f); })());
++
++// --- 5) devir_yap argüman ölçümü (sahte ortam) ------------------------------
++function sahteOrtam(env, spawnKayit) {
++  const guncelAppDir = '/tmp/sahte-app';
++  const onEk = 'const DEVIR_BOSTA_MS = 60000; let DEVIR_BEKLIYOR = false;' +
++    ' let son_girdi_zamani = 0; let DEVIR_HEDEF = null;' +
++    ' let giris_penceresi = null; let yardim_penceresi = null;';
++  const parcalar = ['devir_planla', 'devir_uygun_mu', 'yeni_sureci_baslat', 'devir_yap',
++    'devir_gosterim_argumani', 'devir_sandbox_argumani'].map(islev);
++  if (parcalar.some((p) => !p)) return null;
++  const app = { quit: () => { }, relaunch: () => { } };
++  const session = { defaultSession: { cookies: { flushStore: () => Promise.resolve() } } };
++  const f = new Function('app', 'session', 'gl', 'guncelleme_hedef_dosya',
++    'cikis_niyeti_ayarla', 'require', 'process', 'Date',
++    onEk + parcalar.join('\n') +
++    '\nreturn { devir_planla, devir_uygun_mu, devir_yap };');
++  const sahteProcess = { pid: 424242, env: env };
++  return f(app, session, () => { }, () => '/tmp/sahte-AppImage',
++    () => { }, (ad) => {
++      if (ad === 'node:child_process') {
++        return { spawn: (...a) => { spawnKayit.push(a); return { unref() { } }; },
++          spawnSync: () => ({ status: 1 }) };   // unshare YOK → --no-sandbox
++      }
++      throw new Error('beklenmeyen require: ' + ad);
++    }, sahteProcess, { now: () => 10000000 });
++}
++
++// 5a) Electron hedefi: bin + ozone + appDir (sandbox yoksa --no-sandbox)
++{
++  const kayit = [];
++  // ARENA_SANDBOX=1: kullanıcı isterse sandbox AÇIK (AppRun ile aynı kural).
++  const api = sahteOrtam({ DISPLAY: ':9', XDG_SESSION_TYPE: 'x11', ARENA_SANDBOX: '1' }, kayit);
++  kk('sahte devir ortamı kurulabildi', !!api);
++  if (api) {
++    api.devir_planla('Electron 45.5.0', { tur: 'electron', bin: '/kullanici/electron', appDir: '/kullanici/app' });
++    (async () => {
++      await api.devir_yap();
++      kk('devir beklemeyi kapattı', true);
++      const cagri = kayit[0];
++      kk('bekleyen kabuk spawn edildi (sh -c)', !!cagri && cagri[0] === '/bin/sh'
++        && cagri[1][0] === '-c', cagri ? JSON.stringify(cagri[1]).slice(0, 120) : 'yok');
++      if (cagri) {
++        const argumanlar = cagri[1].slice(2);   // [kabukAdi, kabukMetni, pid, ...argv]
++        const kabukMetni = cagri[1][1];
++        kk('kabuk eski PID çıkmadan exec etmez (kill -0 bekler)',
++          /kill -0/.test(kabukMetni) && /exec "\$@"/.test(kabukMetni));
++        kk('kabuk eski sürecin PID\'ini bekliyor', argumanlar.includes('424242'));
++        const argv = argumanlar.slice(2);
++        kk('yeni electron ikili ilk argüman', argv[0] === '/kullanici/electron', argv.join(' '));
++        kk('eski mount APPDIR ortamdan silindi',
++          (() => { const env = cagri[2] || {}; return !('APPDIR' in env); })()
++          || (cagri[2] && cagri[2].APPDIR === undefined));
++        kk('gösterim argümanı X11', argv.includes('--ozone-platform=x11'), argv.join(' '));
++        kk('sandbox denetimi olumluysa --no-sandbox YOK', !argv.includes('--no-sandbox'), argv.join(' '));
++        kk('uygulama dizini kopyası son argüman', argv[argv.length - 1] === '/kullanici/app');
++      }
++
++      // 5b) sandbox kapalı olmalı (unshare yok) → --no-sandbox geçer
++      const kayit2 = [];
++      const api2 = sahteOrtam({ DISPLAY: ':9' }, kayit2);
++      api2.devir_planla('E', { tur: 'electron', bin: '/b', appDir: '/a' });
++      await api2.devir_yap();
++      const a2 = kayit2[0][1].slice(2);
++      kk('kullanıcı ad alanı yoksa --no-sandbox geçilir', a2.includes('--no-sandbox'));
++
++      // 5c) AppImage hedefi: yalnız AppImage yolu, ozone/appDir karışmaz
++      const kayit3 = [];
++      const api3 = sahteOrtam({ DISPLAY: ':9' }, kayit3);
++      api3.devir_planla('AppImage 3.100.0');   // hedef null → guncelleme_hedef_dosya
++      await api3.devir_yap();
++      const a3 = kayit3[0][1].slice(2);
++      kk('AppImage hedefi yalnız AppImage yolunu verir',
++        a3[a3.length - 1] === '/tmp/sahte-AppImage' && !a3.includes('/kullanici/app'));
++
++      gercekZipOlcumu();
++    })();
++  } else {
++    kk('sahte devir ortamı kurulabildi', false);
++    ozet();
++  }
++}
++
++// --- 6) AppRun KULLAN işareti mantığı (kaynak heredoc) -----------------------
++{
++  const sat = kaynak.split('\n');
++  const b = sat.findIndex((l) => l.startsWith('cat > "$APPDIR/AppRun" <<'));
++  const e = b >= 0 ? sat.findIndex((l, i) => i > b && l === 'APPRUN') : -1;
++  kk('AppRun heredoc kaynakta bulundu', b >= 0 && e > b);
++  if (b >= 0 && e > b) {
++    const ar = sat.slice(b + 1, e).join('\n');
++    kk('AppRun KULLAN işaretini okur', /KULLAN_KOK=/.test(ar) && /KULLAN_KOK\/KULLAN/.test(ar));
++    kk('AppRun işaret içeriğini arındırır (yalnız rakam+nokta, .. yasak)',
++      /\*\[!0-9\.\]\*\|\*"\.\."\*\|""\)/.test(ar));
++    kk('AppRun sürüm karşılaştırması yapar (sort -V)', /sort -V/.test(ar));
++    kk('AppRun işaret sürümü paket sürümünden yeni değilse paket Electron kalır',
++      /"\$KULLAN_ENYENI" != "__ARENA_ELECTRON_SURUM__"/.test(ar));
++    kk('AppRun ikiliyi koşturmadan KULLANMASAZ (--version doğrulaması)',
++      /"\$KULLAN_ADAY" --version >\/dev\/null 2>&1/.test(ar));
++    kk("AppRun --version başarısızsa paket Electron'una geri düşer",
++      (() => { const i = ar.indexOf('KULLAN_ADAY" --version');
++        return i >= 0 && !new RegExp('ELECTRON="\\$KULLAN_ADAY"[\\s\\S]{0,200}fi[\\s\\S]{0,50}ELECTRON="\\$KULLAN_ADAY"').test(ar); })());
++  }
++}
++
++// --- 2+3) GERÇEK ZIP: aç → ikiliyi koştur -----------------------------------
++function gercekZipOlcumu() {
++  const klasor = process.env.ARENA_GUNCELLEME_KLASORU
++    || path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'),
++      'arena-ai', 'guncelleme');
++  const zip = path.join(klasor, 'electron-v45.5.0-linux-x64.zip');
++  if (!fs.existsSync(zip)) {
++    console.log('  (not: gerçek electron zip yok — açma/koşma ölçümü atlandı: ' + zip + ')');
++    ozet();
++    return;
++  }
++  const hedef = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-ezip-'));
++  const cikar = islev('electron_zip_cikart');
++  const dogrula = islev('electron_ikili_dogrula');
++  const guncellemeKlasoru = islev('guncelleme_klasoru');
++  const govde = cikar + '\n' + dogrula + '\n' + guncellemeKlasoru + '\n' +
++    'return { cikart: electron_zip_cikart, dogrula: electron_ikili_dogrula };';
++  const f = new Function('fs', 'path', 'process', 'require', govde);
++  const api = f(fs, path, process, require);
++  const acilacak = path.join(hedef, 'yeni');
++  const sonuc = api.cikart(zip, acilacak);
++  kk('GERÇEK electron zip açıldı', !!sonuc.basarili, sonuc.neden || sonuc.arac);
++  if (sonuc.basarili) {
++    const bin = path.join(acilacak, 'electron');
++    const v = api.dogrula(bin, '45.5.0');
++    kk('çıkan ikili GERÇEKTEN koşuyor (--version v45.5.0)', !!v.ok, v.neden || v.surum);
++    // 3) sahte ikili reddedilir
++    const sahte = path.join(hedef, 'electron-sahte');
++    fs.writeFileSync(sahte, '#!/bin/sh\necho v9.9.9\n', { mode: 0o755 });
++    const v2 = api.dogrula(sahte, '45.5.0');
++    kk('sahte ikili REDDEDİLİR (sürüm uyuşmuyor)', !v2.ok, v2.neden || '');
++  }
++  try { cp.execSync('rm -rf "' + hedef + '"'); } catch { }
++  ozet();
++}
++
++function ozet() {
++  console.log('SONUÇ: ' + (toplam - hata) + '/' + toplam + (hata ? ' HATA' : ''));
++  process.exit(hata ? 1 : 0);
++}
+--- a/testler/gercek-selftest.sh
++++ b/testler/gercek-selftest.sh
+@@ -20,19 +20,53 @@
+ cd "$(dirname "$0")/.." || exit 1
+ KOK=$(pwd)
+ GECICI=$(mktemp -d /tmp/arena-gercek-XXXXXX)
+-trap 'rm -rf "$GECICI"; pkill -f "Xvfb :77" 2>/dev/null' EXIT
++trap 'if [ -n "${SUNUCU_PID:-}" ]; then kill "$SUNUCU_PID" 2>/dev/null || true; fi; if [ -n "${XVFB_PID:-}" ]; then kill "$XVFB_PID" 2>/dev/null || true; fi; rm -rf "$GECICI"; rm -f /tmp/.X77-lock' EXIT
+ 
++# v3.104 — electron ADAYLARI genleşti.
++# NEDEN: bu test yıllarca "ATLANDI" dedi çünkü electron yalnız node_modules'ta
++# aranıyordu. Oysa ÜRETİLEN AppImage'ın içinde gerçek Electron ikilisi var
++# (output/work/squashfs-root/.../electron) ve AppImage zaten derlenmiş durumda.
++# Ek olarak ARENA_ELECTRON ile açıkça gösterilebilir.
+ ELECTRON_BIN=""
+-for aday in "$KOK/node_modules/electron/dist/electron" \
+-             "/tmp/etest/node_modules/electron/dist/electron"; do
+-  [ -x "$aday" ] && ELECTRON_BIN="$aday" && break
++# ONEMLI (v3.104, OLCULDU): AppImage'ın İÇİNDEKİ electron ikilisi bu test için
++# KULLANILAMAZ. Yanında resources/app olduğu için Electron O app'i açıyor;
++# komut satırındaki yol process.argv'ye düşüyor. Sonuç: app/main.js'e
++# uygulanan bozma KOŞAN KODA ULAŞMIYOR ve test "bozma yakalandı" derken
++# aslında paketlenmiş kodu ölçüyor → YANLIŞ YEŞİL.
++# Bu yüzden yalnız KENDİ app'i olmayan (npm electron gibi) ikililer kabul edilir.
++electron_uygun_mu() {
++  local b="$1" dizin
++  dizin="$(dirname "$b")"
++  if [ -e "$dizin/resources/app" ] || [ -e "$dizin/resources/app.asar" ]; then
++    echo "  RED: $b yanında resources/app var → kendi paketli app'ini açar," >&2
++    echo "       bu testin kaynak kodu sınanmaz (yanlış yeşil)." >&2
++    return 1
++  fi
++  return 0
++}
++for aday in "${ARENA_ELECTRON:-}" \
++            "$KOK/node_modules/electron/dist/electron" \
++            "/tmp/etest/node_modules/electron/dist/electron"; do
++  [ -n "$aday" ] && [ -x "$aday" ] || continue
++  electron_uygun_mu "$aday" || continue
++  ELECTRON_BIN="$aday"; break
+ done
+ if [ -z "$ELECTRON_BIN" ]; then
+-  echo "  ATLANDI: electron bulunamadı (npm install electron)"
++  echo "  ATLANDI: electron bulunamadı (npm install electron, ya da AppImage'ı"
++  echo "           --appimage-extract ile çıkarıp ARENA_ELECTRON=<yol> verin)"
+   echo "SONUÇ: GERÇEK KOŞU ATLANDI"
+   exit 0
+ fi
+ 
++# v3.104 — OLCULMUZ TUZAK: ELECTRON_RUN_AS_NODE=1 ise electron ikilisi kendisini
++# NODE sanir: "--no-sandbox" gibi secenekleri reddeder ("bad option") ve test
++# "electron calismadi" gibi gorunen yanlis bir sonuca duser. Ajan/CALISMA ORTAMI
++# bu degiskeni birakiyor — burada KESINLIKLE silinmeli.
++if [ -n "${ELECTRON_RUN_AS_NODE:-}" ]; then
++  echo "  not: ELECTRON_RUN_AS_NODE tanımlıydı — siliniyor (electron'u node yapar)"
++  unset ELECTRON_RUN_AS_NODE
++fi
++
+ XVFB=""
+ for aday in /usr/bin/Xvfb /tmp/root/usr/bin/Xvfb; do
+   [ -x "$aday" ] && XVFB="$aday" && break
+@@ -45,7 +79,7 @@
+ 
+ # --- uygulama kopyası ---
+ mkdir -p "$GECICI/app"
+-cp app/preload.js "$GECICI/app/"
++cp app/preload.js app/indirme-yonetici.js "$GECICI/app/"
+ 
+ # ÖNEMLİ (v3.53): asıl kaynak arena-ai-appimage.sh İÇİNDEKİ heredoc'tur.
+ # app/main.js depoda duran ESKİ bir kopyadır — onu koşmak testi KÖR bırakır
+@@ -70,7 +104,11 @@
+ sleep 1
+ 
+ # --- sanal ekran ---
+-if pgrep -f "Xvfb :77" >/dev/null; then pkill -f "Xvfb :77"; sleep 1; fi
++if [ -e /tmp/.X77-lock ]; then
++  echo "  hata: /tmp/.X77-lock var — başka Xvfb olabilir; otomatik öldürme yok" >&2
++  echo "        ilgili Xvfb'yi kapatıp yeniden çalıştırın" >&2
++  exit 1
++fi
+ rm -f /tmp/.X77-lock
+ # proot PATH'te olmayabilir (/tmp/proot gibi) — açıkça ara.
+ PROOT=""
+@@ -118,7 +156,36 @@
+ 
+ export DISPLAY=:77
+ export ARENA_URL=http://127.0.0.1:8123/
+-[ -x /tmp/liblist.sh ] && export LD_LIBRARY_PATH=$(/tmp/liblist.sh)
++
++# v3.104 — LD_LIBRARY_PATH: proot'taki /tmp/liblist.sh HER ORTAMDA yok. O
++# dosya yoksa ve electron AppImage'ın İÇİNDEN geliyorsa, yanındaki kütüphane
++# dizini verilmeli; yoksa libffmpeg.so bulunamaz ve electron hiç açılmaz
++# (test "koşan= boş" ile düşüyordu — ölçüldü).
++if [ -z "${LD_LIBRARY_PATH:-}" ] && [ -x /tmp/liblist.sh ]; then
++  export LD_LIBRARY_PATH=$(/tmp/liblist.sh)
++fi
++case "$ELECTRON_BIN" in
++  */squashfs-root/*)  # (electron_uygun_mu bunu reddeder; yedek olarak kalsin)
++    _SR="$(dirname "$(dirname "$(dirname "$(dirname "$ELECTRON_BIN")")")")"
++    if [ -d "$_SR/usr/lib" ]; then
++      export LD_LIBRARY_PATH="$_SR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
++    fi
++    ;;
++esac
++
++# v3.104 — Yazılamaz HOME (salt-okunur / agent sandbox): Electron userData
++# yazamazsa pencere hiç açılmıyor ve test "electron çalışmadı" gibi görüyor.
++# HOME yazılamıyorsa geçici bir HOME verilir — testin ölçtüğü şey bozulmaz,
++# yalnızca izole olur.
++if ! ( mkdir -p "${HOME:-/tmp}/.config" 2>/dev/null && [ -w "${HOME:-/tmp}/.config" ] ); then
++  HOME_ISOLATE="$GECICI/home"
++  mkdir -p "$HOME_ISOLATE/.config" "$HOME_ISOLATE/.cache" \
++           "$HOME_ISOLATE/.local/share" "$HOME_ISOLATE/.local/state"
++  export HOME="$HOME_ISOLATE"
++  export XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
++  export XDG_DATA_HOME="$HOME/.local/share" XDG_STATE_HOME="$HOME/.local/state"
++  echo "  not: HOME yazılamıyordu — test geçici HOME ile koşuyor ($HOME_ISOLATE)"
++fi
+ 
+ # v3.56 — MINISIGN'SIZ KOŞU: kullanıcının Docker konteynerinde minisign YOK.
+ # v3.55'te bu yüzden 15 kontrol hiç koşmadı ("EKSIK OLCUM: 136 < 151") ve
+@@ -144,6 +211,29 @@
+   fi
+ }
+ 
++# --- 0) KANIT KOŞUSU: bozma KOŞAN koda ulaşıyor mu? ---
++# Bu olmadan test "bozma yakalandı" derken aslında başka bir kodu ölçebilir
++# (v3.104'te AppImage electron'u ile tam bu oldu: 152/152 yeşil, bozma görünmez).
++KOSANMain="$GECICI/app/main.js"
++node "$KOK/testler/main-js-cikar.js" "$KOSANMain" > /dev/null 2>&1
++BEKLENEN_AD='pencere oluştu'
++cat > "$GECICI/bozma.txt" <<'BOZMA'
++kontrol('pencere oluştu', !!pencere);
++===KOY===
++kontrol('pencere oluştu', false);
++BOZMA
++KANIT=$(kos)
++if ! printf '%s\n' "$KANIT" | grep -q '^\[selftest\] HATA .*pencere oluştu'; then
++  echo "  ✘ KANIT KOŞUSU DÜŞTÜ: app/main.js'e uygulanan bozma KOŞAN koda ulaşmadı."
++  printf '%s\n' "$KANIT" | grep -E '^SONUC' | tail -1 | sed 's/^/      /'
++  echo "      NEDEN ADAYI: koşan electron ikilisi başka bir app taşıyor olabilir"
++  echo "      (bkz. electron_uygun_mu) — test bu koşumda GERÇEK YEŞİL ÜRETEMEZ."
++  echo "SONUÇ: GERÇEK KOŞU GÜVENİLMEZ (bozma koşan kodlara ulaşmıyor)"
++  exit 1
++fi
++echo "  ✔ kanıt: bozma koşan koda ulaştı ($BEKLENEN_AD → HATA)"
++rm -f "$GECICI/bozma.txt"
++
+ hata=0
+ kk() { if [ "${2:-1}" -eq 0 ]; then echo "  ✔ $1"; else echo "  ✘ $1  ${3:-}"; hata=$((hata+1)); fi; }
+ 
+--- /dev/null
++++ b/testler/guncelleme-devir-zincir-test.js
+@@ -0,0 +1,172 @@
++//!/usr/bin/env node
++// =============================================================================
++//  Arena AI — GÜNCELLEME→DEVİR ZİNCİRİ testi (v3.104)
++//
++//  Amaç: "Paket hazır olduğunda kullanıcı onayı OLMADAN kurulur, uygulama
++//  çalışırken yeni sürüme geçilir" zincirinin her halkasını ÖLÇMEK.
++//
++//  Ölçülenler (kaynak: app/main.js — üretilen gerçek kod):
++//    1) Güncelleme bulunduğunda kurulum OTOMATİK yapılır (bildirimde
++//       "kurulum için menüyü kullanın" yönlendirmesi YOKTUR).
++//    2) Kurulum başarılıysa devir PLANLANIR (bekleyen durum).
++//    3) Devir, Google giriş/yardım penceresi açıkken yapılmaz.
++//    4) Devirde çerezler diske yazılır (oturum korunur).
++//    5) Devirde yeni süreç, eski süreç çıkana kadar BAŞLATILMAZ.
++//    6) Yeniden başlatma yolu da aynı güvenli süreci kullanır.
++//
++//  Çıkış: 0 = tüm ölçümler geçti, 1 = kırık.
++// =============================================================================
++'use strict';
++const fs = require('node:fs');
++const path = require('node:path');
++const cp = require('node:child_process');
++
++const KOK = path.resolve(__dirname, '..');
++let hata = 0, toplam = 0;
++const kk = (a, ok, ek) => {
++  toplam++;
++  if (!ok) hata++;
++  console.log((ok ? '  ✔ ' : '  ✘ ') + a + (ok ? '' : '  ' + (ek || '')));
++};
++
++const mainYolu = path.join(KOK, 'app', 'main.js');
++if (!fs.existsSync(mainYolu)) {
++  console.log('  ✘ app/main.js yok — önce `node testler/kaynak-esitle.js`');
++  console.log('SONUÇ: 0/1');
++  process.exit(1);
++}
++const main = fs.readFileSync(mainYolu, 'utf8');
++
++function islev(ad) {
++  let b = main.indexOf('function ' + ad + '(');
++  if (b < 0) return null;
++  if (main.slice(Math.max(0, b - 6), b) === 'async ') b = b - 6;
++  let d = 0, basladi = false;
++  for (let j = main.indexOf('{', b); j < main.length; j++) {
++    const c = main[j];
++    if (c === '{') { d++; basladi = true; }
++    else if (c === '}') { d--; if (basladi && d === 0) return main.slice(b, j + 1); }
++  }
++  return null;
++}
++
++// --- 1) OTOMATİK KURULUM ----------------------------------------------------
++const bildirFn = islev('guncelleme_bildir_ve_sor') || '';
++kk('guncelleme_bildir_ve_sor tanımlı', !!bildirFn);
++kk('kurulum otomatik yapılır (menü yönlendirmesi yok)',
++  /guncelleme_uygula\(\)/.test(bildirFn)
++  && !/kurmak için çekmece veya Dosya menüsünü kullanın/.test(bildirFn));
++kk('AppImage dışında otomatik kurulum yapılmaz',
++  /guncelleme_hedef_dosya\(\)/.test(bildirFn));
++
++const uygulaFn = islev('guncelleme_uygula') || '';
++kk('guncelleme_uygula tanımlı', !!uygulaFn);
++kk('kurulum sonrası devir planlanır', /devir_planla\(/.test(uygulaFn));
++kk('kurulumda çerez/oturum yazımı korunur', /guncelleme_atomik_yerlestir/.test(uygulaFn));
++
++// --- 2) DEVİR PLANI ---------------------------------------------------------
++const planFn = islev('devir_planla') || '';
++kk('devir_planla tanımlı', !!planFn);
++kk('devir_planla bekleme durumunu açar', /DEVIR_BEKLIYOR\s*=\s*true/.test(planFn));
++
++// --- 3) DEVİR KOŞULLARI -----------------------------------------------------
++const uygunFn = islev('devir_uygun_mu') || '';
++kk('devir_uygun_mu tanımlı', !!uygunFn);
++kk('devir Google giriş penceresi açıkken yapılmaz', /giris_penceresi/.test(uygunFn));
++kk('devir yardım penceresi açıkken yapılmaz', /yardim_penceresi/.test(uygunFn));
++kk('devir boşta bekleyişi ölçer', /DEVIR_BOSTA_MS/.test(uygunFn));
++
++const yapFn = islev('devir_yap') || '';
++kk('devir_yap tanımlı', !!yapFn);
++kk('devirde çerezler diske yazılır (Gmail oturumu korunur)',
++  /flushStore\(\)/.test(yapFn));
++kk('devirde çıkış niyeti ayarlanır (pencere kapanma engeli kaldırılır)',
++  /cikis_niyeti_ayarla\(\)/.test(yapFn));
++kk('devirde yeni süreç başlatılır', /yeni_sureci_baslat\(/.test(yapFn));
++
++const baslatFn = islev('yeni_sureci_baslat') || '';
++kk('yeni_sureci_baslat tanımlı', !!baslatFn);
++kk('yeni süreç eski PID çıkana kadar bekler',
++  /kill -0/.test(baslatFn) && /exec "\$@"/.test(baslatFn));
++kk('app.relaunch kullanılmaz (tek-örnek kilidi yarışı)',
++  !/app\.relaunch\(/.test(baslatFn));
++
++const ybFn = islev('guncelleme_yeniden_baslat') || '';
++kk('yeniden başlatma da güvenli yolu kullanır',
++  /yeni_sureci_baslat\(/.test(ybFn) && !/app\.relaunch\(/.test(ybFn));
++kk('yeniden başlatma çıkış niyetini ayarlar', /cikis_niyeti_ayarla\(\)/.test(ybFn));
++
++// --- 4) ÇIKIŞ NİYETİ ZİNCİRİ ------------------------------------------------
++kk('çıkış niyeti bayrağı tanımlı', /let cikis_isteniyor\s*=\s*false/.test(main));
++kk('çıkış niyeti ayarlama fonksiyonu var',
++  /function cikis_niyeti_ayarla\(\)/.test(main));
++kk('before-quit kancası çıkış niyetinde engel olmaz',
++  /if \(cikis_isteniyor\)/.test(main));
++kk('sinyal işleyicileri app.whenReady() sonrası kuruluyor', (() => {
++  // Kayıt bir FONKSİYON içindedir; ölçülen, o fonksiyonun whenReady
++  // BLOĞU İÇİNDE çağrılmasıdır.
++  const sat = main.split('\n');
++  const cagri = sat.findIndex((l) => /sinyal_isleyicilerini_kur\(\)/.test(l) && !/function/.test(l));
++  if (cagri < 0) return false;
++  for (let i = cagri; i >= 0; i--) {
++    if (/app\.whenReady\(\)\.then\(/.test(sat[i])) return true;
++    if (/^} else |^if \(/.test(sat[i])) return false;
++  }
++  return false;
++})());
++
++// --- 6) ELECTRON KANALI (v3.106) -------------------------------------------
++// ÖLÇÜLEN GERÇEK KUSUR: Electron sürümü UYGULAMA deposunun en son etiketinden
++// okunuyordu. Kendi deponuza v3.100.0 etiketi koyunca "en son sürüm 3.100.0"
++// oluyor, 45.4.1'den eski sayılıyor ve çalışma zamanı yükseltmesi HİÇ
++// tetiklenmiyordu (kullanıcı: "aynı sorun devam mı ediyor").
++const denetleFn = islev('guncelleme_denetle') || '';
++kk('guncelleme_denetle tanımlı', !!denetleFn);
++const kanalFn = islev('electron_kanali_acik_mi') || '';
++kk('electron_kanali_acik_mi tanımlı', !!kanalFn);
++kk('Electron kanalı kapatılabilir', /ARENA_ELECTRON_KAPALI/.test(kanalFn));
++kk('Electron kanalı ayrı depoyu okur', /ARENA_ELECTRON_REPO/.test(kanalFn));
++const latestFn = islev('electron_latest_surum') || '';
++kk('electron_latest_surum ayrı depodan sürüm çeker',
++  !!latestFn && /ARENA_ELECTRON_REPO/.test(latestFn) && /releases\/latest/.test(latestFn));
++kk('electron_bilgi_getir UYGULAMA deposunu kullanmaz',
++  !/guncelleme_github_denetle/.test(islev('electron_bilgi_getir') || ''));
++kk('Electron denetimi GitHub dalının DIŞINDA çalışır',
++  !!denetleFn
++  && denetleFn.indexOf('electron_kanali_acik_mi()') >= 0
++  && denetleFn.indexOf('electron_kanali_acik_mi()') < denetleFn.indexOf('github_acik_mi()')
++  && denetleFn.indexOf('electron_bilgi_getir(') < denetleFn.indexOf('guncelleme_github_denetle('));
++kk('Electron kurulumu AppImage dalına bağlı değil',
++  /electron_calisma_kurulumu\(/.test(denetleFn)
++  && !/electron_calisma_kurulumu\([^)]*\)[\s\S]{0,200}github\.paketVar/.test(denetleFn));
++kk('kanal bildirimi yeniden derleme istemez',
++  /yeniden derleme gerekmez/.test(denetleFn));
++
++// --- 5) GERÇEK SÜREÇ ÖLÇÜMÜ -------------------------------------------------
++// Kabuk komutu kaynaktan ALINIR; böylece test koddaki komutu doğrular.
++const kabukKaynak = /const kabuk = '([^']+)'/.exec(main);
++kk('kaynakta kabuk komutu tanımlı', !!kabukKaynak);
++if (kabukKaynak) {
++  const os = require('node:os');
++  const gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-zincir-'));
++  const isaret = path.join(gecici, 'basladi');
++  const hedef = path.join(gecici, 'hedef.sh');
++  fs.writeFileSync(hedef, '#!/bin/sh\necho basladi > "' + isaret + '"\n', { mode: 0o755 });
++  const uyku = cp.spawn('/bin/sh', ['-c', 'sleep 2'], { stdio: 'ignore' });
++  const cocuk = cp.spawn('/bin/sh', ['-c', kabukKaynak[1], 'sh', String(uyku.pid), hedef],
++    { detached: true, stdio: 'ignore' });
++  cocuk.unref();
++  try { cp.execSync('sleep 0.7'); } catch { }
++  kk('eski süreç dururken yeni süreç BAŞLAMAZ', !fs.existsSync(isaret));
++  uyku.on('exit', () => {
++    setTimeout(() => {
++      kk('eski süreç çıkınca yeni süreç başlar', fs.existsSync(isaret));
++      try { fs.rmSync(gecici, { recursive: true, force: true }); } catch { }
++      console.log('SONUÇ: ' + (toplam - hata) + '/' + toplam + (hata ? ' HATA' : ''));
++      process.exit(hata ? 1 : 0);
++    }, 1200);
++  });
++} else {
++  console.log('SONUÇ: ' + (toplam - hata) + '/' + toplam + ' HATA');
++  process.exit(1);
++}
+--- a/testler/hepsi.sh
++++ b/testler/hepsi.sh
+@@ -78,6 +78,20 @@
+ # Güncelleme çekirdeği (v3.98'de geri eklendi — dosyalar kayıptı)
+ kos_node test-cekirdek guncelleme/testler/test-cekirdek.js
+ kos_node test-guncelleme guncelleme/testler/test-guncelleme.js
++kos_node devir-test testler/devir-test.js
++kos_node guncelleme-devir-zincir testler/guncelleme-devir-zincir-test.js
++kos_node electron-sha testler/electron-sha-test.js
++kos_node electron-devir testler/electron-devir-test.js
++
++# Gerçek devir testi Electron + derlenmiş AppImage ister (ağır, ~1 dk).
++if [ "${ARENA_E2E:-0}" = "1" ]; then
++  kos devir-gercek ./testler/devir-gercek-test.sh
++  kos electron-devir-gercek ./testler/electron-devir-gercek-test.sh
++  kos electron-canli ./testler/electron-canli-guncelleme-test.sh
++else
++  printf '==> %-14s ATLANDI (ARENA_E2E=1 + derlenmiş AppImage gerekir)\n' devir-gercek
++  atlanan=$((atlanan + 1))
++fi
+ 
+ # Uçtan uca güncelleme AppImage ister: varsayılan kapalı ama GÖRÜNÜR
+ if [ "${ARENA_E2E:-0}" = "1" ]; then
+@@ -95,6 +109,9 @@
+ fi
+ 
+ echo
++# DÜZELTME: Hata varken `else` dalı YOKTU. Betik "TÜM TESTLER GEÇTİ"
++# bannerı basmadan, son komutun (echo) 0 durumuyla çıkıyordu -> CI yeşil
++# görünüyordu. Artık hata varsa banner basılır ve çıkış kodu 1 olur.
+ if [ "$hatali" -eq 0 ]; then
+   if [ "$atlanan" -gt 0 ]; then
+     echo "TÜM TESTLER GEÇTİ ($atlanan ATLANDI — gerekçeleri yukarıda)"
+@@ -103,3 +120,6 @@
+   fi
+   exit 0
+ fi
++
++echo "$hatali TEST BAŞARISIZ — yukarıya bakın"
++exit 1

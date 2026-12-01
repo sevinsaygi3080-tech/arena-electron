@@ -1,0 +1,25 @@
+--- a/testler/paketle-test.js
++++ b/testler/paketle-test.js
+@@ -141,4 +141,10 @@
+     // doldurulmazsa `set -u` altinda "unbound variable" ile patlar.
+     env.SELFTEST_KOD_SYN = (hkod || '161');
+     env.SELFTEST_ESIK_SYN = (hesik || '152');
++    // v3.99 — SURUM ve ELECTRON_VERSION de docker run -e ile gelir (betikte
++    // 6562-6563). Düzenek vermezse kendi eksiğini ÜRÜN hatası sanar; v3.60'ta
++    // SELFTEST_* için tam olarak bu olmuştu. Sürümler KAYNAKTAN okunur, sabit
++    // yazılmaz — yoksa her sürüm çekilişinde test yeniden kayar.
++    env.SURUM = (b.match(/^BETIK_SURUM="([^"]+)"/m) || [])[1] || '0.0.0';
++    env.ELECTRON_VERSION = (b.match(/^ELECTRON_SURUM="\$\{ELECTRON_SURUM:-([^}]+)\}"/m) || [])[1] || '0.0.0';
+     const r = spawnSync('bash', [dosya], { encoding: 'utf8', env });
+@@ -177,3 +183,5 @@
+     env.SELFTEST_KOD_SYN = hk || '161';
+     env.SELFTEST_ESIK_SYN = he || '152';
++    env.SURUM = (b.match(/^BETIK_SURUM="([^"]+)"/m) || [])[1] || '0.0.0';
++    env.ELECTRON_VERSION = (b.match(/^ELECTRON_SURUM="\$\{ELECTRON_SURUM:-([^}]+)\}"/m) || [])[1] || '0.0.0';
+     const r = spawnSync('bash', [dosya], { encoding: 'utf8', env });
+@@ -223,1 +231,4 @@
+-    h.status !== 0 && /unbound variable/.test((h.stderr || '')),
++    // v3.99 — bash iletisi YERELE bağlı: Türkçe sistemde "bağlanmamış değişken"
++    // yazıyor, İngilizce dizede arayan bu kontrol hiç eşleşmiyordu. İki biçim
++    // de kabul edilir; asıl ölçüt sıfırdan farklı çıkış.
++    h.status !== 0 && /unbound variable|bağlanmamış/i.test((h.stderr || '')),

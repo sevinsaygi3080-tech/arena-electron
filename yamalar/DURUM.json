@@ -1,0 +1,185 @@
+{
+  "tarih": "2026-11-30T11:20:48.430Z",
+  "yigin": [
+    1,
+    2,
+    4,
+    5,
+    6,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28
+  ],
+  "dosyalar": {
+    ".github/workflows/canary.yml": {
+      "boyut": 336,
+      "md5": "e20a999cc589c7c3d323b137f065740c"
+    },
+    ".github/workflows/derle.yml": {
+      "boyut": 791,
+      "md5": "49c45341c6a6346ec30fcefc2e7b5304"
+    },
+    ".github/workflows/electron-surum.yml": {
+      "boyut": 310,
+      "md5": "9abd7dc3664c6778b3bf830badba23bb"
+    },
+    ".gitignore": {
+      "boyut": 225,
+      "md5": "fec765518b0de5107a9578572e6984ea"
+    },
+    "app/main.js": {
+      "boyut": 258264,
+      "md5": "1458b8e71cd2e500cab7259eef35fe23"
+    },
+    "arena-ai-appimage.sh": {
+      "boyut": 357716,
+      "md5": "9e1c8c815e155d5897dbc0fee0af5cb0"
+    },
+    "derle-kapisi.sh": {
+      "boyut": 4750,
+      "md5": "b44b05aa6dcb2ce985bd54775bbccf9b"
+    },
+    "guncelleme-imzala.sh": {
+      "boyut": 4743,
+      "md5": "43504458137e4ec97c63cddae9638997"
+    },
+    "guncelleme-yayinla.sh": {
+      "boyut": 4555,
+      "md5": "ad1206dfaf1a81e7bb463963b5d7851d"
+    },
+    "guncelleme/cekirdek.js": {
+      "boyut": 9262,
+      "md5": "43dc8baf83ce470ee3b687b1ce1d57d3"
+    },
+    "guncelleme/testler/e2e-guncelleme.js": {
+      "boyut": 25025,
+      "md5": "6ece2ae0bdaeab2e4803e1852023f3c6"
+    },
+    "guncelleme/testler/e2e-guncelleme.sh": {
+      "boyut": 1290,
+      "md5": "6213288fe3f39d71539f2a875cf1aaa8"
+    },
+    "guncelleme/testler/test-cekirdek.js": {
+      "boyut": 2982,
+      "md5": "ed406af2f7e04863ef6d54b4d4784092"
+    },
+    "guncelleme/testler/test-guncelleme.js": {
+      "boyut": 10048,
+      "md5": "58dcd43e51325f968a6eb35f637d5c73"
+    },
+    "scripts/electron-surum.js": {
+      "boyut": 2061,
+      "md5": "821d31c93165b61e5bac381e3c347fa5"
+    },
+    "testler/bozma-test.sh": {
+      "boyut": 14345,
+      "md5": "002c81ada16969040cef1028a057747f"
+    },
+    "testler/bozma/apprun-sandbox.py": {
+      "boyut": 586,
+      "md5": "2e415dc7ff98ca622fef709500c54867"
+    },
+    "testler/bozma/paketle-appurl.py": {
+      "boyut": 399,
+      "md5": "e666e6a9e2aa2d07c68c6a596e7e0801"
+    },
+    "testler/bozma/paketle-python.py": {
+      "boyut": 390,
+      "md5": "d506577053b157183f201a8367d0b8b9"
+    },
+    "testler/bozma/preload-surum.py": {
+      "boyut": 435,
+      "md5": "8754e0c0e7437594066ca517a4b37cfa"
+    },
+    "testler/canary.js": {
+      "boyut": 1989,
+      "md5": "b4318aae5be5b2f1dda058b34e54e768"
+    },
+    "testler/electron-sha-test.js": {
+      "boyut": 4214,
+      "md5": "2401511da89357e1c0f97b5aafa93c57"
+    },
+    "testler/hepsi.sh": {
+      "boyut": 3626,
+      "md5": "43646d38a9300a2a0376e1d274552c8a"
+    },
+    "testler/menu-test.js": {
+      "boyut": 5915,
+      "md5": "478600e7b0274233b4b341a87e0cf186"
+    },
+    "testler/paketle-test.js": {
+      "boyut": 14679,
+      "md5": "2a5d733a11c8519e02a8814167dc4377"
+    },
+    "testler/pencere-test.js": {
+      "boyut": 11342,
+      "md5": "9d198de70fa8591b1f514814cf60cec4"
+    },
+    "testler/surum-test.js": {
+      "boyut": 3752,
+      "md5": "fe08bbbc69d2f0d4ebec145439b99f2f"
+    },
+    "testler/yayin-test.js": {
+      "boyut": 4921,
+      "md5": "471f5ded51949f69755b2305d364753f"
+    },
+    "yamalar/uygula.js": {
+      "boyut": 30225,
+      "md5": "9f315af3920ab6f9a0ae4b9903afd643"
+    },
+    "yamalar/uygula.sh": {
+      "boyut": 149,
+      "md5": "c433bdfddf731338fbf158dc00953e48"
+    },
+    "yayinla.sh": {
+      "boyut": 2969,
+      "md5": "0ccd726f55e3f2f556a08f2436548bcd"
+    }
+  },
+  "kapsama": {
+    "1": "0/1",
+    "2": "0/4",
+    "4": "0/1",
+    "5": "0/2",
+    "6": "0/2",
+    "8": "1/2",
+    "9": "0/1",
+    "10": "0/2",
+    "11": "2/3",
+    "12": "1/1",
+    "13": "1/1",
+    "14": "3/5",
+    "15": "0/5",
+    "16": "0/5",
+    "17": "0/4",
+    "18": "1/5",
+    "19": "2/4",
+    "20": "0/2",
+    "21": "0/3",
+    "22": "0/4",
+    "23": "2/4",
+    "24": "4/5",
+    "25": "0/3",
+    "26": "0/2",
+    "27": "1/2",
+    "28": "0/1"
+  }
+}

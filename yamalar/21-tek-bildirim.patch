@@ -1,0 +1,52 @@
+--- a/arena-ai-appimage.sh
++++ b/arena-ai-appimage.sh
+@@ -1548,7 +1548,14 @@
+       githubSurum = github.surum;
+       gl('güncelleme: GitHub\'de yeni Electron surumu var: ' + github.surum +
+          ' (kurulu: ' + (process.versions.electron || 'bilinmiyor') + ')');
+-      if (elle) { try { dialog_yerine_bildirim('Yeni sürüm ' + github.surum + ' mevcut', 'Electron release: ' + github.surum); } catch { } }
++      // v3.101 — Bildirim bir çıkmaz sokak değil, EYLEM söylesin.
++      if (elle) {
++        try {
++          dialog_yerine_bildirim('Yeni Electron ' + github.surum + ' var',
++            'Kurulu: ' + (process.versions.electron || 'bilinmiyor') +
++            '. AppImage içindeki Electron salt-okunur olduğu için yerinde değiştirilemez; kurmak için ELECTRON_SURUM=' + github.surum + ' ile yeniden derleyin.');
++        } catch { }
++      }
+ 
+       // v3.99 — sha256 zinciri: GitHub yalnız SÜRÜM + ÖZET verir. Kurulum yerel
+       // klasördeki doğrulanmış zip ile yapılır; çalışan AppImage'ın içindeki
+@@ -1653,8 +1660,19 @@
+   }
+ 
+   if (ayna.durum === 'kapali') {
+-    gl('güncelleme: kaynak yok (yerel klasör yok ve Drive aynası kapalı)');
++    // v3.101 — ÖLÇÜLDÜ (kullanıcı ekranı, v3.99): GitHub'da yeni Electron bulununca akış
++    // yine buraya düşüyor ve ARDI ARDINA iki bildirim çıkıyordu:
++    //   (1) "Yeni sürüm 45.5.0 mevcut"   (2) "Güncelleme kaynağı yok"
++    // İkincisi YANLIŞ: kaynak var (GitHub). Eksik olan yalnız KURULABİLİR AppImage paketi.
++    // Artık ikinci bildirim yok; kurulum yolu tek satır günlüğe yazılır.
+     GUNCELLEME_DURUM.bulunan = null;
++    if (githubYeni) {
++      GUNCELLEME_DURUM.hata = null;
++      gl('güncelleme: kurulabilir AppImage paketi yok (yerel klasörde imzalı güncelleme.json yok, Drive aynası kapalı) — GitHub\'da Electron ' + githubSurum + ' hazır, kurulum için yeniden derleme gerekir');
++      guncelleme_menuyu_guncelle();
++      return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + githubSurum + ' hazır)' };
++    }
++    gl('güncelleme: kaynak yok (yerel klasör yok ve Drive aynası kapalı)');
+     GUNCELLEME_DURUM.hata = 'güncelleme kaynağı yok';
+     if (elle) { try { dialog_yerine_bildirim('Güncelleme kaynağı yok', 'Yerel klasörde imzalı paket (guncelleme.json + .minisig) yok; ağ kaynağı da tanımlı değil. Klasör: ' + guncelleme_klasoru()); } catch { } }
+     guncelleme_menuyu_guncelle();
+--- a/guncelleme/testler/test-guncelleme.js
++++ b/guncelleme/testler/test-guncelleme.js
+@@ -133,6 +133,10 @@
+ 
+     kontrol('openPath Promise olarak ele alınır', /Promise\.resolve\(shell\.openPath/.test(main));
+     kontrol('"kaynak yok" iletisi gerekçe taşır', /Güncelleme kaynağı yok', 'Yerel klasörde imzalı paket/.test(main));
++    // v3.101 — iki bildirim hatası: GitHub'da sürüm bulunduysa "kaynak yok"
++    // hatası üretilmemeli (kaynak VAR, eksik olan kurulabilir paket).
++    kontrol('GitHub bulunduysa "kaynak yok" hatası üretilmez',
++      /if \(githubYeni\) \{\s*\n\s*GUNCELLEME_DURUM\.hata = null;/.test(main));
+   console.log('SONUÇ: ' + gecen + '/' + (gecen + kalan));
+   process.exit(kalan === 0 ? 0 : 1);
+ })();

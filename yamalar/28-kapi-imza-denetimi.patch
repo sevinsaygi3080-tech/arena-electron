@@ -1,0 +1,215 @@
+--- a/derle-kapisi.sh
++++ b/derle-kapisi.sh
+@@ -13,11 +13,61 @@
+ cd "$(dirname "$0")" || exit 1
+ 
+ bilgi() { printf '\033[36m==>\033[0m %s\n' "$*"; }
++uyari() { printf '\033[33m[UYARI]\033[0m %s\n' "$*"; }
+ hata()  { printf '\033[31m[HATA]\033[0m %s\n' "$*" >&2; }
+ 
+ APPIMAGE="output/ArenaAI-x86_64.AppImage"
+ ZAMAN_ASIMI="${ZAMAN_ASIMI:-180}"
+ 
++# ---------------------------------------------------------------------------
++# 0) AĞACIN YAMA DURUMU — derlemeden ÖNCE
++# NEDEN (2026-11-30, gerçek kayıp): yamalar çift/eksik uygulandı, ağaç kısmen
++# yamalı kaldı, testler bunu görmedi ve 109 MB'lık AppImage yamanın DÜZELTTİĞİ
++# hatayla üretildi. Kapı, imzalı (doğrulanmış) ağaçtan başkasını kabul etmez.
++#   ARENA_IMZA_YOK=1  → imza yoksa uyar, devam et (geliştirme)
++#   ARENA_IMZA_ATLA=1 → denetimi tümüyle atla (yalnız acil durum; loglar)
++# ---------------------------------------------------------------------------
++if [ "${ARENA_IMZA_ATLA:-0}" = "1" ]; then
++    uyari "yama imza denetimi KULLANICI İSTEĞİYLE ATLANDI (ARENA_IMZA_ATLA=1)"
++    uyari "üretilen ikili doğrulanmış ağaçtan türememiş OLABİLİR"
++elif command -v node >/dev/null 2>&1 && [ -f yamalar/uygula.js ]; then
++    if [ -f yamalar/DURUM.json ]; then
++        bilgi "ağaç yama imzasıyla karşılaştırılıyor"
++        if ! node yamalar/uygula.js --dogrula; then
++            hata "ağaç doğrulanmış imzadan SAPMIŞ — derleme durduruldu"
++            hata "ya yamayı geri yükle ya da fark kasıtlıysa: node yamalar/uygula.js --imza"
++            exit 1
++        fi
++    else
++        if [ "${ARENA_IMZA_YOK:-0}" = "1" ]; then
++            uyari "yamalar/DURUM.json yok — denetim atlandı (ARENA_IMZA_YOK=1)"
++        else
++            hata "yamalar/DURUM.json yok — doğrulanmış ağaç imzası alınmamış"
++            hata "imza almak için: node yamalar/uygula.js --imza"
++            hata "(geliştirme ortamında bypass: ARENA_IMZA_YOK=1, ama üretilen ikili doğrulanmaz)"
++            exit 1
++        fi
++    fi
++fi
++
++# --denetle: yalnız ağaç/yama denetimini koş ve çık (derleme yapma).
++# Kapının kendisi test edilebilsin diye var — "yeşil kapı" iddiası ölçülsün.
++if [ "${1:-}" = "--denetle" ]; then
++    bilgi "yalnız denetim modu — derleme YAPILMAYACAK"
++    if [ -f yamalar/uygula.js ] && command -v node >/dev/null 2>&1; then
++        node yamalar/uygula.js --denet || { hata "ağaç denetimi başarısız"; exit 1; }
++    fi
++    if [ -f testler/kaynak-test.js ] && command -v node >/dev/null 2>&1; then
++        node testler/kaynak-test.js | tail -1
++        node testler/kaynak-test.js >/dev/null 2>&1 || { hata "kaynak eşitliği bozuk"; exit 1; }
++    fi
++    if ! ls *.rej >/dev/null 2>&1; then bilgi ".rej yok (kısmi uygulama izi yok)"; else
++        hata ".rej dosyaları var: $(ls *.rej) — kısmi uygulanmış yama"; exit 1; fi
++    yesillik(){ printf '\033[32m%s\033[0m\n' "$*"; }
++    yesillik "KAPI DENETİMİ GEÇTİ — ağaç derlemeye hazır"
++    exit 0
++fi
++
+ if [ "${1:-}" != "--atla-derleme" ]; then
+     bilgi "derleme başlıyor (arena-ai-appimage.sh)"
+     ./arena-ai-appimage.sh || { hata "derleme başarısız"; exit 1; }
+--- a/testler/gercek-selftest.sh
++++ b/testler/gercek-selftest.sh
+@@ -20,19 +20,53 @@
+ cd "$(dirname "$0")/.." || exit 1
+ KOK=$(pwd)
+ GECICI=$(mktemp -d /tmp/arena-gercek-XXXXXX)
+-trap 'rm -rf "$GECICI"; pkill -f "Xvfb :77" 2>/dev/null' EXIT
++trap 'if [ -n "${SUNUCU_PID:-}" ]; then kill "$SUNUCU_PID" 2>/dev/null || true; fi; if [ -n "${XVFB_PID:-}" ]; then kill "$XVFB_PID" 2>/dev/null || true; fi; rm -rf "$GECICI"; rm -f /tmp/.X77-lock' EXIT
+ 
++# v3.104 — electron ADAYLARI genleşti.
++# NEDEN: bu test yıllarca "ATLANDI" dedi çünkü electron yalnız node_modules'ta
++# aranıyordu. Oysa ÜRETİLEN AppImage'ın içinde gerçek Electron ikilisi var
++# (output/work/squashfs-root/.../electron) ve AppImage zaten derlenmiş durumda.
++# Ek olarak ARENA_ELECTRON ile açıkça gösterilebilir.
+ ELECTRON_BIN=""
+-for aday in "$KOK/node_modules/electron/dist/electron" \
+-             "/tmp/etest/node_modules/electron/dist/electron"; do
+-  [ -x "$aday" ] && ELECTRON_BIN="$aday" && break
++# ONEMLI (v3.104, OLCULDU): AppImage'ın İÇİNDEKİ electron ikilisi bu test için
++# KULLANILAMAZ. Yanında resources/app olduğu için Electron O app'i açıyor;
++# komut satırındaki yol process.argv'ye düşüyor. Sonuç: app/main.js'e
++# uygulanan bozma KOŞAN KODA ULAŞMIYOR ve test "bozma yakalandı" derken
++# aslında paketlenmiş kodu ölçüyor → YANLIŞ YEŞİL.
++# Bu yüzden yalnız KENDİ app'i olmayan (npm electron gibi) ikililer kabul edilir.
++electron_uygun_mu() {
++  local b="$1" dizin
++  dizin="$(dirname "$b")"
++  if [ -e "$dizin/resources/app" ] || [ -e "$dizin/resources/app.asar" ]; then
++    echo "  RED: $b yanında resources/app var → kendi paketli app'ini açar," >&2
++    echo "       bu testin kaynak kodu sınanmaz (yanlış yeşil)." >&2
++    return 1
++  fi
++  return 0
++}
++for aday in "${ARENA_ELECTRON:-}" \
++            "$KOK/node_modules/electron/dist/electron" \
++            "/tmp/etest/node_modules/electron/dist/electron"; do
++  [ -n "$aday" ] && [ -x "$aday" ] || continue
++  electron_uygun_mu "$aday" || continue
++  ELECTRON_BIN="$aday"; break
+ done
+ if [ -z "$ELECTRON_BIN" ]; then
+-  echo "  ATLANDI: electron bulunamadı (npm install electron)"
++  echo "  ATLANDI: electron bulunamadı (npm install electron, ya da AppImage'ı"
++  echo "           --appimage-extract ile çıkarıp ARENA_ELECTRON=<yol> verin)"
+   echo "SONUÇ: GERÇEK KOŞU ATLANDI"
+   exit 0
+ fi
+ 
++# v3.104 — OLCULMUZ TUZAK: ELECTRON_RUN_AS_NODE=1 ise electron ikilisi kendisini
++# NODE sanir: "--no-sandbox" gibi secenekleri reddeder ("bad option") ve test
++# "electron calismadi" gibi gorunen yanlis bir sonuca duser. Ajan/CALISMA ORTAMI
++# bu degiskeni birakiyor — burada KESINLIKLE silinmeli.
++if [ -n "${ELECTRON_RUN_AS_NODE:-}" ]; then
++  echo "  not: ELECTRON_RUN_AS_NODE tanımlıydı — siliniyor (electron'u node yapar)"
++  unset ELECTRON_RUN_AS_NODE
++fi
++
+ XVFB=""
+ for aday in /usr/bin/Xvfb /tmp/root/usr/bin/Xvfb; do
+   [ -x "$aday" ] && XVFB="$aday" && break
+@@ -45,7 +79,7 @@
+ 
+ # --- uygulama kopyası ---
+ mkdir -p "$GECICI/app"
+-cp app/preload.js "$GECICI/app/"
++cp app/preload.js app/indirme-yonetici.js "$GECICI/app/"
+ 
+ # ÖNEMLİ (v3.53): asıl kaynak arena-ai-appimage.sh İÇİNDEKİ heredoc'tur.
+ # app/main.js depoda duran ESKİ bir kopyadır — onu koşmak testi KÖR bırakır
+@@ -70,7 +104,11 @@
+ sleep 1
+ 
+ # --- sanal ekran ---
+-if pgrep -f "Xvfb :77" >/dev/null; then pkill -f "Xvfb :77"; sleep 1; fi
++if [ -e /tmp/.X77-lock ]; then
++  echo "  hata: /tmp/.X77-lock var — başka Xvfb olabilir; otomatik öldürme yok" >&2
++  echo "        ilgili Xvfb'yi kapatıp yeniden çalıştırın" >&2
++  exit 1
++fi
+ rm -f /tmp/.X77-lock
+ # proot PATH'te olmayabilir (/tmp/proot gibi) — açıkça ara.
+ PROOT=""
+@@ -118,7 +156,36 @@
+ 
+ export DISPLAY=:77
+ export ARENA_URL=http://127.0.0.1:8123/
+-[ -x /tmp/liblist.sh ] && export LD_LIBRARY_PATH=$(/tmp/liblist.sh)
++
++# v3.104 — LD_LIBRARY_PATH: proot'taki /tmp/liblist.sh HER ORTAMDA yok. O
++# dosya yoksa ve electron AppImage'ın İÇİNDEN geliyorsa, yanındaki kütüphane
++# dizini verilmeli; yoksa libffmpeg.so bulunamaz ve electron hiç açılmaz
++# (test "koşan= boş" ile düşüyordu — ölçüldü).
++if [ -z "${LD_LIBRARY_PATH:-}" ] && [ -x /tmp/liblist.sh ]; then
++  export LD_LIBRARY_PATH=$(/tmp/liblist.sh)
++fi
++case "$ELECTRON_BIN" in
++  */squashfs-root/*)  # (electron_uygun_mu bunu reddeder; yedek olarak kalsin)
++    _SR="$(dirname "$(dirname "$(dirname "$(dirname "$ELECTRON_BIN")")")")"
++    if [ -d "$_SR/usr/lib" ]; then
++      export LD_LIBRARY_PATH="$_SR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
++    fi
++    ;;
++esac
++
++# v3.104 — Yazılamaz HOME (salt-okunur / agent sandbox): Electron userData
++# yazamazsa pencere hiç açılmıyor ve test "electron çalışmadı" gibi görüyor.
++# HOME yazılamıyorsa geçici bir HOME verilir — testin ölçtüğü şey bozulmaz,
++# yalnızca izole olur.
++if ! ( mkdir -p "${HOME:-/tmp}/.config" 2>/dev/null && [ -w "${HOME:-/tmp}/.config" ] ); then
++  HOME_ISOLATE="$GECICI/home"
++  mkdir -p "$HOME_ISOLATE/.config" "$HOME_ISOLATE/.cache" \
++           "$HOME_ISOLATE/.local/share" "$HOME_ISOLATE/.local/state"
++  export HOME="$HOME_ISOLATE"
++  export XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
++  export XDG_DATA_HOME="$HOME/.local/share" XDG_STATE_HOME="$HOME/.local/state"
++  echo "  not: HOME yazılamıyordu — test geçici HOME ile koşuyor ($HOME_ISOLATE)"
++fi
+ 
+ # v3.56 — MINISIGN'SIZ KOŞU: kullanıcının Docker konteynerinde minisign YOK.
+ # v3.55'te bu yüzden 15 kontrol hiç koşmadı ("EKSIK OLCUM: 136 < 151") ve
+@@ -144,6 +211,29 @@
+   fi
+ }
+ 
++# --- 0) KANIT KOŞUSU: bozma KOŞAN koda ulaşıyor mu? ---
++# Bu olmadan test "bozma yakalandı" derken aslında başka bir kodu ölçebilir
++# (v3.104'te AppImage electron'u ile tam bu oldu: 152/152 yeşil, bozma görünmez).
++KOSANMain="$GECICI/app/main.js"
++node "$KOK/testler/main-js-cikar.js" "$KOSANMain" > /dev/null 2>&1
++BEKLENEN_AD='pencere oluştu'
++cat > "$GECICI/bozma.txt" <<'BOZMA'
++kontrol('pencere oluştu', !!pencere);
++===KOY===
++kontrol('pencere oluştu', false);
++BOZMA
++KANIT=$(kos)
++if ! printf '%s\n' "$KANIT" | grep -q '^\[selftest\] HATA .*pencere oluştu'; then
++  echo "  ✘ KANIT KOŞUSU DÜŞTÜ: app/main.js'e uygulanan bozma KOŞAN koda ulaşmadı."
++  printf '%s\n' "$KANIT" | grep -E '^SONUC' | tail -1 | sed 's/^/      /'
++  echo "      NEDEN ADAYI: koşan electron ikilisi başka bir app taşıyor olabilir"
++  echo "      (bkz. electron_uygun_mu) — test bu koşumda GERÇEK YEŞİL ÜRETEMEZ."
++  echo "SONUÇ: GERÇEK KOŞU GÜVENİLMEZ (bozma koşan kodlara ulaşmıyor)"
++  exit 1
++fi
++echo "  ✔ kanıt: bozma koşan koda ulaştı ($BEKLENEN_AD → HATA)"
++rm -f "$GECICI/bozma.txt"
++
+ hata=0
+ kk() { if [ "${2:-1}" -eq 0 ]; then echo "  ✔ $1"; else echo "  ✘ $1  ${3:-}"; hata=$((hata+1)); fi; }
+ 

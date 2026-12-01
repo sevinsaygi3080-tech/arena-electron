@@ -1,0 +1,25 @@
+# Üretilen dosyalar
+output/
+*.AppImage
+*.zip
+*.log
+
+# Gizli anahtar — ASLA depoya girmez (bkz. yamalar/01-anahtar-hijyeni.patch)
+anahtarlar/*.key
+anahtarlar/*.minisig
+
+# Geçici çalışma klasörleri
+.yama/
+node_modules/
+
+# Ara / doğrulama artıkları (v3.111 sonrası)
+.buildx/
+.gecici/
+.kontrol/
+.probe/
+.test-home/
+squashfs-root/
+.test-out-*.log
+.sahte-appimage
+.gecici-0.txt
+dogrulama-*.png

@@ -35,6 +35,26 @@ function paketi_hazirla(kaynak, manifest, hedefKlasor, genelAnahtar) {
   }
 
   const gecici = path.join(hedefKlasor, manifest.dosya + '.part');
+
+  // v3.112 — ÖN DENETİM: disk doluysa kopya yarıda kalıp anlaşılmaz bir ENOSPC
+  // veriyordu. Gereken yer = paket boyu + kurulu AppImage (atomik yerleştirme
+  // hedefi .bak'a taşır) + %10 pay.
+  try {
+    if (typeof fs.statfsSync === 'function') {
+      const st = fs.statfsSync(hedefKlasor);
+      const bosBayt = Number(st.bavail) * Number(st.bsize);
+      const paketBayt = fs.statSync(kaynakDosya).size;
+      let kuruluBayt = 0;
+      try { kuruluBayt = fs.statSync(path.join(hedefKlasor, 'ArenaAI-x86_64.AppImage')).size; } catch { }
+      const gerekli = Math.ceil((paketBayt + kuruluBayt) * 1.1);
+      if (bosBayt < gerekli) {
+        return { basarili: false,
+          neden: 'disk yetersiz: ' + Math.round(gerekli / 1048576) + ' MB gerekli, ' +
+            Math.round(bosBayt / 1048576) + ' MB boş (' + hedefKlasor + ')' };
+      }
+    }
+  } catch { /* statfs yoksa/başarısızsa denetim atlanır, kopya yine denenir */ }
+
   try {
     fs.copyFileSync(kaynakDosya, gecici);
   } catch (e) {

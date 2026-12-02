@@ -1293,6 +1293,27 @@ function guncelleme_paketi_hazirla(kaynak, manifest, hedefKlasor, genelAnahtar) 
 
     const gecici = path.join(hedefKlasor, manifest.dosya + '.part');
     fs.mkdirSync(hedefKlasor, { recursive: true, mode: 0o700 });
+
+    // v3.112 — ÖN DENETİM: disk doluysa kopya yarıda kalıp "ENOSPC" gibi
+    // anlaşılmaz bir hata veriyordu (ölçüldü: kaos testinde temizleniyordu ama
+    // kullanıcıya neden gösterilmiyordu). Gereken yer = paket boyu + AppImage
+    // yedeği (atomik yerleştirme hedefi .bak'a taşır) + %10 pay.
+    try {
+      const st = fs.statfsSync ? fs.statfsSync(hedefKlasor) : null;
+      if (st) {
+        const bosBayt = Number(st.bavail) * Number(st.bsize);
+        const paketBayt = fs.statSync(kaynakDosya).size;
+        let kuruluBayt = 0;
+        try { kuruluBayt = fs.statSync(hedefKlasor + '/ArenaAI-x86_64.AppImage').size; } catch { }
+        const gerekli = Math.ceil((paketBayt + kuruluBayt) * 1.1);
+        if (bosBayt < gerekli) {
+          return { basarili: false,
+            neden: 'disk yetersiz: ' + Math.round(gerekli / 1048576) + ' MB gerekli, ' +
+              Math.round(bosBayt / 1048576) + ' MB boş (' + hedefKlasor + ')' };
+        }
+      }
+    } catch { /* statfs yoksa/başarısızsa denetim atlanır, kopya yine denenir */ }
+
     fs.copyFileSync(kaynakDosya, gecici);
 
     const icerik = fs.readFileSync(gecici);

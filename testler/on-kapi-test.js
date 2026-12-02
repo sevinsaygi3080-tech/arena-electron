@@ -71,7 +71,21 @@ try {
     !!enUst && !!betikSurum && enUst >= betikSurum, `changelog=${enUst} betik=${betikSurum}`);
 }
 
-// --- 6) Test listesi gerçekten var olan dosyaları gösteriyor ---
+// --- 6) Güncelleme akışı İKİ kopyada da aynı yeteneği taşır ---
+// ÖLÇÜLDÜ: `guncelleme/akis.js` bağımsız modül, `app/main.js` ise gömülü kopya.
+// Birine eklenen koruma diğerinde unutulabiliyordu (disk denetimi önce yalnız
+// main.js'e girmişti; kaos testi gerçek modülü ölçtüğü için yakaladı).
+{
+  const akis = fs.readFileSync('guncelleme/akis.js', 'utf8');
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  kontrol('disk ön denetimi akis.js içinde', /disk yetersiz/.test(akis) && /statfsSync/.test(akis));
+  kontrol('disk ön denetimi app/main.js içinde', /disk yetersiz/.test(main) && /statfsSync/.test(main));
+  kontrol('iki kopya da aynı MB biçimini kullanıyor',
+    /disk yetersiz: ' \+ Math\.round\(gerekli \/ 1048576\)/.test(akis) &&
+    /disk yetersiz: ' \+ Math\.round\(gerekli \/ 1048576\)/.test(main));
+}
+
+// --- 7) Test listesi gerçekten var olan dosyaları gösteriyor ---
 {
   const hepsi = fs.readFileSync('testler/hepsi.sh', 'utf8');
   const yollar = [...hepsi.matchAll(/(?:kos_node\s+\S+\s+|kos\s+\S+\s+(?:\.\/)?)(testler\/[\w.\/-]+\.(?:js|sh))/g)]
@@ -80,7 +94,7 @@ try {
   kontrol('hepsi.sh içindeki tüm test dosyaları var', eksik.length === 0, eksik.join(','));
 }
 
-// --- 7) Sır/anahtar sızıntısı: commit'lenen metin dosyalarında özel anahtar ---
+// --- 8) Sır/anahtar sızıntısı: commit'lenen metin dosyalarında özel anahtar ---
 {
   const metinler = izlenen.filter((f) => /\.(js|sh|json|md|yml|patch)$/.test(f));
   const supheli = [];

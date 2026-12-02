@@ -48,7 +48,14 @@ baytlık bozuk dosya kuruldu → 10 sn sonra 114 MB'lık yedek geri kondu ve
 çalıştı. Test: `testler/guncelleme-geri-donus-test.js` (15/15; kabuk ÜRETİMDEN
 ayıklanır, sahte "eski/yeni sürüm" gerçek betiklerdir).
 
-**8. Ölü kod temizliği** — `benzersiz_indirme_yolu()` (main.js + betik) hiç
+**8. Disk alanı ön denetimi** — paket kopyalanmadan ÖNCE yer var mı bakılır;
+yoksa `disk yetersiz: 512 MB gerekli, 40 MB boş (klasör)` gibi NET mesaj verilir,
+yarım `.part` bırakılmaz, kurulu AppImage dokunulmadan kalır. Gerçek ölçüm:
+boş alanın 3 katı sparse paket → reddedilir. Düzeltme hem `guncelleme/akis.js`
+hem gömülü `app/main.js` kopyasındadır; iki kopyanın ayrışmasını `on-kapi-test`
+artık denetler (12/12).
+
+**9. Ölü kod temizliği** — `benzersiz_indirme_yolu()` (main.js + betik) hiç
 çağrılmıyordu; gerçek koruma `app/indirme-yonetici.js` içindeki `benzersizYol`.
 Kopya silindi, test gerçek modülü ölçüyor (indirme-yonetici-test 16/16).
 

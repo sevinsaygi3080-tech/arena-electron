@@ -1035,6 +1035,38 @@ async function electron_calisma_kurulumu(surum, sha256) {
   return { basarili: true, surum: String(surum), bin, appDir };
 }
 
+// v3.112 — ESKİ ÇALIŞMA ZAMANI SÜRÜMLERİNİ TEMİZLE.
+// ÖLÇÜLEN SIZINTI: her Electron güncellemesi kullanıcı dizinine ~275 MB açar ve
+// HİÇBİR sürüm silinmiyordu (diski sessizce şişirir, kullanıcı elle silmez).
+// Kural: KULLAN işaretindeki sürüm + ondan bir önceki (geri dönüş yedeği)
+// tutulur; 7 günden yeni dizinler silinmez (henüz etkinleşmemiş olabilir).
+// KULLAN yoksa hiçbir şey silinmez (paket içi Electron kullanılıyor olabilir).
+function electron_eski_surumleri_temizle() {
+  try {
+    const kok = electron_calisma_koku();
+    let kullan = '';
+    try { kullan = fs.readFileSync(path.join(kok, 'KULLAN'), 'utf8').trim(); } catch { return; }
+    if (!/^[0-9][0-9A-Za-z.+-]*$/.test(kullan)) return;
+    const surumler = fs.readdirSync(kok, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && /^[0-9]/.test(d.name))
+      .map((d) => d.name).sort(surum_karsilastir);
+    const yedekIdx = surumler.indexOf(kullan) - 1;
+    const korunan = new Set([kullan]);
+    if (yedekIdx >= 0) korunan.add(surumler[yedekIdx]);
+    const simdi = Date.now();
+    for (const ad of surumler) {
+      if (korunan.has(ad)) continue;
+      const yol = path.join(kok, ad);
+      try {
+        const yas = simdi - fs.statSync(yol).mtimeMs;
+        if (yas < 7 * 24 * 3600 * 1000) continue;
+        fs.rmSync(yol, { recursive: true, force: true });
+        gl('güncelleme: eski Electron sürümü silindi (' + ad + ')');
+      } catch (e) { gl('güncelleme: eski sürüm silinemedi (' + ad + '): ' + ((e && e.message) || e)); }
+    }
+  } catch (e) { gl('güncelleme: sürüm temizliği: ' + ((e && e.message) || e)); }
+}
+
 // Küçük bir metin dosyasını HTTPS ile indirir (yönlendirme takibi + sınır).
 function https_metin(adres, yon) {
   const derinlik = yon || 0;
@@ -4797,6 +4829,10 @@ try {
     // v3.44: child-process-gone modül seviyesinde kayıtlı (aşağıda)
   } catch { }
 
+
+  // v3.112 — eski çalışma zamanı sürümlerini süpür (açılış yolunu
+  // yavaşlatmasın diye 20 sn sonra; KULLAN işareti yoksa hiçbir şey silinmez).
+  setTimeout(() => { try { electron_eski_surumleri_temizle(); } catch { } }, 20000).unref();
 
   // Pencere olusturma HIC sessiz kalmamali: bir adim hata verse bile
   // elde ne varsa gosterilir ve gunluge yazilir.

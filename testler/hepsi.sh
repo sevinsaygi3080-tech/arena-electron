@@ -100,6 +100,7 @@ kos_node guncelleme-kaos testler/guncelleme-kaos-test.js
 kos_node tekrarlanabilir testler/tekrarlanabilir-derleme-test.js
 kos_node gunluk testler/gunluk-test.js
 kos_node geri-donus testler/guncelleme-geri-donus-test.js
+kos_node eski-surum testler/electron-eski-surum-test.js
 kos_node electron-sha testler/electron-sha-test.js
 kos_node electron-devir testler/electron-devir-test.js
 

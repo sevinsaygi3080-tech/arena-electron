@@ -55,7 +55,14 @@ boş alanın 3 katı sparse paket → reddedilir. Düzeltme hem `guncelleme/akis
 hem gömülü `app/main.js` kopyasındadır; iki kopyanın ayrışmasını `on-kapi-test`
 artık denetler (12/12).
 
-**9. Ölü kod temizliği** — `benzersiz_indirme_yolu()` (main.js + betik) hiç
+**9. Eski Electron sürüm temizliği** — her Electron güncellemesi kullanıcı
+dizinine ~275 MB açıyor ve hiçbir sürüm silinmiyordu (sessiz disk sızıntısı).
+Artık KULLAN'daki sürüm + bir önceki (geri dönüş yedeği) tutulur, daha eskiler
+silinir; 7 günden yeni dizinler etkinleşmemiş olabileceği için korunur; KULLAN
+yoksa hiçbir şey silinmez. 12/12 ölçüm (sayısal sıra, bozuk KULLAN, dizin
+olmayan girdiler dahil).
+
+**10. Ölü kod temizliği** — `benzersiz_indirme_yolu()` (main.js + betik) hiç
 çağrılmıyordu; gerçek koruma `app/indirme-yonetici.js` içindeki `benzersizYol`.
 Kopya silindi, test gerçek modülü ölçüyor (indirme-yonetici-test 16/16).
 

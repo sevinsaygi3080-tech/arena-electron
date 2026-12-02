@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-01T21:29:11.484Z",
+  "tarih": "2026-12-02T01:54:58.049Z",
   "yigin": [
     1,
     2,
@@ -50,16 +50,16 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 18290,
-      "md5": "03efb11caddea23c0103fdc8723ea6ef"
+      "boyut": 19213,
+      "md5": "acba32854ec02f82bcb43eca0b350d74"
     },
     "app/main.js": {
-      "boyut": 282396,
-      "md5": "21d1a5a7e1828f6d52396e74aaf0bc98"
+      "boyut": 283512,
+      "md5": "15927bbfe70eee86aefe51f259a3c993"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 389836,
-      "md5": "615132b73b5f1fb03302ec6b9cdbd5a0"
+      "boyut": 390952,
+      "md5": "9650eb3e04e68567fa8f6a98950f433a"
     },
     "derle-kapisi.sh": {
       "boyut": 2805,
@@ -98,8 +98,8 @@
       "md5": "ed406af2f7e04863ef6d54b4d4784092"
     },
     "guncelleme/testler/test-guncelleme.js": {
-      "boyut": 11224,
-      "md5": "cf7c92f51016e394668988ad11dee99b"
+      "boyut": 11242,
+      "md5": "962c2e3006ded7054b87d9edb068dcac"
     },
     "scripts/electron-surum.js": {
       "boyut": 2061,
@@ -142,8 +142,8 @@
       "md5": "1893cd86e3813f892613fd4f6f7f1444"
     },
     "testler/devir-test.js": {
-      "boyut": 12583,
-      "md5": "0385def37c868f1b7044e5746db22bdf"
+      "boyut": 12987,
+      "md5": "4ded04463ca28388f8d1376417d09d0d"
     },
     "testler/electron-canli-guncelleme-test.sh": {
       "boyut": 6697,
@@ -154,8 +154,8 @@
       "md5": "18cd774c2751e8ab377612499336a386"
     },
     "testler/electron-devir-test.js": {
-      "boyut": 11699,
-      "md5": "5928d2f4ee32fd35c473d54fa851531e"
+      "boyut": 12362,
+      "md5": "5e8ec0e67d483987f4a2dcb1cbdf27e5"
     },
     "testler/electron-sha-test.js": {
       "boyut": 4214,
@@ -170,12 +170,12 @@
       "md5": "5c20f20899162e1f771bd1fd04ce79b3"
     },
     "testler/guncelleme-devir-zincir-test.js": {
-      "boyut": 11838,
-      "md5": "edff38f9b6463d89d1266d2ebcc112ab"
+      "boyut": 12299,
+      "md5": "d6cb5d0c672d9da4e90a049f67b9e423"
     },
     "testler/hepsi.sh": {
-      "boyut": 7217,
-      "md5": "8c59773ae3609afdc6fdd91f05ed39a2"
+      "boyut": 7275,
+      "md5": "fcd72615dc282f9af7f1aec617f3777d"
     },
     "testler/menu-test.js": {
       "boyut": 5915,
@@ -245,8 +245,8 @@
     "26": "0/2",
     "27": "1/2",
     "28": "0/6",
-    "29": "8/48",
-    "30": "6/42",
+    "29": "6/48",
+    "30": "5/42",
     "31": "4/9",
     "32": "15/27"
   }

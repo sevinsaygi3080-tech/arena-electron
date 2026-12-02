@@ -2140,18 +2140,32 @@ function devir_uygun_mu() {
 // Bu yüzden: kabuk, bu sürecin PID'i çıkana kadar bekler, SONRA exec eder.
 // Argüman dizisi esnek: AppImage (tek yol) ya da çalışma zamanı değişimi
 // (yeni electron + --no-sandbox + ozone + uygulama dizini).
-function yeni_sureci_baslat(hedef, ...ekArg) {
+// v3.112 — GERİ DÖNÜŞ (rollback). ÖLÇÜLEN BOŞLUK: kurulum sonrası yeni
+// AppImage başlatılıyordu ve `.bak` öylece kalıyordu; yeni dosya HİÇ açılmazsa
+// (bozuk/kısmi paket, mount hatası) kullanıcı TUĞLAYA dönüyordu ve `.bak`'ı elle
+// geri almayı bilmiyordu. Artık yeni süreç 10 sn boyunca yaşamazsa yedek geri
+// konup ESKİ sürüm açılır; yaşarsa (yavaş makine dahil) dokunulmaz.
+// 10 sn ölçütü bilinçli: exec hatası/anında çökme yakalanır, yavaş açılış yanlış
+// geri dönüş üretmez (süreç yaşıyorsa kill -0 başarılıdır).
+function yeni_sureci_baslat(hedef, yedek, ...ekArg) {
   const env = { ...process.env, ARENA_DEVRAL: '1' };
   delete env.APPDIR; delete env.OWD; delete env.ARGV0;   // eski mount ortamını taşıma
-  const kabuk = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
+  const kabuk = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; ' +
+    'hedef="$1"; yedek="$2"; shift 2; "$hedef" "$@" >/dev/null 2>&1 & y=$!; ' +
+    'sleep 10; if kill -0 "$y" 2>/dev/null; then exit 0; fi; ' +
+    'if [ -n "$yedek" ] && [ -f "$yedek" ]; then ' +
+    'mv -f "$yedek" "$hedef" && exec "$hedef" "$@"; fi';
   const c = require('node:child_process').spawn('/bin/sh',
-    ['-c', kabuk, 'sh', String(process.pid), hedef].concat(ekArg || []),
+    ['-c', kabuk, 'sh', String(process.pid), hedef, String(yedek || '')].concat(ekArg || []),
     { detached: true, stdio: 'ignore', env });
   c.unref();
   return true;
 }
 async function devir_yap() {
   let argv = null;
+  // v3.112 — yedek yolu YALNIZ AppImage devrinde var (atomik_yerlestir bırakır).
+  // Electron çalışma zamanı devrinde yedek kavramı yok → geri dönüş denenmez.
+  let yedek = null;
   if (DEVIR_HEDEF && DEVIR_HEDEF.tur === 'electron' && DEVIR_HEDEF.bin && DEVIR_HEDEF.appDir) {
     // v3.105 — ÇALIŞMA ZAMANI devri: eski mount'un uygulama dizini KULLANILAMAZ;
     // bu süreç çıkınca AppImage runtime mount'u da söker. Kurulum sırasında
@@ -2166,6 +2180,7 @@ async function devir_yap() {
     const hedef = guncelleme_hedef_dosya();
     if (!hedef) { DEVIR_BEKLIYOR = false; DEVIR_HEDEF = null; return; }
     argv = [hedef];
+    yedek = hedef + '.bak';
   }
   DEVIR_BEKLIYOR = false;
   DEVIR_HEDEF = null;
@@ -2177,7 +2192,7 @@ async function devir_yap() {
   // Çıkış niyeti: pencere kapanış engeli kaldırılır, yoksa süreç ASILI kalır
   // ve yeni sürüm hiç başlamaz (ölçüldü).
   try { cikis_niyeti_ayarla(); } catch { }
-  yeni_sureci_baslat(argv[0], ...argv.slice(1));
+  yeni_sureci_baslat(argv[0], yedek, ...argv.slice(1));
   gl('güncelleme: boşta devir — yeni sürüm başlatıldı, bu süreç kapanıyor');
   app.quit();
 }
@@ -2234,7 +2249,7 @@ function guncelleme_yeniden_baslat() {
     // Çıkış niyeti: pencere kapanış engeli kaldırılsın (yoksa süreç asılı kalır).
     try { cikis_niyeti_ayarla(); } catch { }
     // app.relaunch DEĞİL: kilit yarışı (yukarıdaki yeni_sureci_baslat açıklaması).
-    yeni_sureci_baslat(hedef);
+    yeni_sureci_baslat(hedef, hedef + '.bak');
     gl('güncelleme: yeniden başlatılıyor — ' + hedef);
     // app.exit() DEĞİL app.quit(): çıkışta çerez yazımı (flushStore) beklensin.
     app.quit();

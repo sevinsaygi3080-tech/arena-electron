@@ -38,7 +38,17 @@ altında koşu → 6/6 `8/8`.
 7d07405+4a4347f81537", `--tani` "Yapım kaynağı", açılış günlüğünde `kaynak …`.
 Destek: "hangi derleme?" sorusu kullanıcıya sorulmadan yanıtlanır.
 
-**7. Ölü kod temizliği** — `benzersiz_indirme_yolu()` (main.js + betik) hiç
+**7. Güncelleme sonrası GERİ DÖNÜŞ (yeni yetenek)** — ÖLÇÜLEN BOŞLUK: kurulum
+`ArenaAI-x86_64.AppImage.bak` bırakıyordu ama yeni AppImage HİÇ açılmazsa
+(bozuk/kısmi paket, mount hatası) yedek elle geri alınmadan kalıyordu → kullanıcı
+tuğla. Artık devir kabuğu yeni süreci 10 sn izler; süreç öldüyse yedek geri
+konur ve ESKİ sürüm açılır (argümanlar korunur). Sağlıklı yavaş açılış yanlış
+geri dönüş üretmez (süreç yaşıyorsa `kill -0` başarılıdır). Canlı kanıt: 17
+baytlık bozuk dosya kuruldu → 10 sn sonra 114 MB'lık yedek geri kondu ve
+çalıştı. Test: `testler/guncelleme-geri-donus-test.js` (15/15; kabuk ÜRETİMDEN
+ayıklanır, sahte "eski/yeni sürüm" gerçek betiklerdir).
+
+**8. Ölü kod temizliği** — `benzersiz_indirme_yolu()` (main.js + betik) hiç
 çağrılmıyordu; gerçek koruma `app/indirme-yonetici.js` içindeki `benzersizYol`.
 Kopya silindi, test gerçek modülü ölçüyor (indirme-yonetici-test 16/16).
 
@@ -49,6 +59,7 @@ Kopya silindi, test gerçek modülü ölçüyor (indirme-yonetici-test 16/16).
 | `testler/tekrarlanabilir-derleme-test.js` | 8 | SDE geçişi, gerçek dizinde `find|touch` normalizasyonu (dizinler dahil), `ARENA_REPROD=1` ile uçtan uca |
 | `testler/gunluk-test.js` | 8 | gerçek fs ile budama: sınır, izin 0600, kuyruk korunumu, yazılamayan dizin |
 | `testler/on-kapi-test.js` | 9 | anahtar sızıntısı (`git add -f` yakalanır), main.js sürüklenmesi, bayat yama imzası, izlenen geçiciler, sürüm tutarlılığı |
+| `testler/guncelleme-geri-donus-test.js` | 15 | devir kabuğu gerçekten koşar: sağlıklı/ölen/çalıştırılamayan yeni sürüm, yedek yok, ek argüman korunumu |
 
 Ek: `paketle-test` 30→37, `apprun-genisleme-test` 24/24, `selftest-test` 30→33,
 `env-test` 15→16, `v350-test` 51/51 ("periyodik 200" ölçütü dosya-boyutu

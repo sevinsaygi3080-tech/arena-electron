@@ -80,7 +80,11 @@ kk('DEVIR_BOSTA_MS makul (10 sn – 10 dk)', bosta >= 10000 && bosta <= 600000, 
 // Yalnız ÇAĞRI olmamalı; yorumlarda geçmesi sorun değil.
 kk('kaynakta app.relaunch ÇAĞRISI yok (tek-örnek kilidi yarışı yapmaz)',
   !/^[^\n]*app\.relaunch\(/m.test(main.replace(/^\s*\/\/.*$/gm, '')));
-kk('yeni_sureci_baslat hedefi exec eden kabuk kullanıyor', /exec "\$@"/.test(main));
+// v3.112 — kabuk artık hedefi ve yedeği AYRI argüman olarak alır; geri dönüş
+// dalı da exec eder. İkisi birlikte ölçülür.
+kk('yeni_sureci_baslat hedefi exec eden kabuk kullanıyor',
+  /hedef="\$1"; yedek="\$2"/.test(main) &&
+  (/exec "\$hedef" "\$@"/.test(main) || /exec "\$@"/.test(main)));
 
 // --- sahte ortam ------------------------------------------------------------
 let sanalZaman = 1000000;
@@ -248,11 +252,14 @@ function yeniOrtam(ekstra) {
 
   const y = new (require('node:vm').Script)('') ; // yer tutucu (kullanılmıyor)
   // Kabuk komutunu kaynaktan AL (böylece test, koddaki komutu doğrular).
-  const kabukKaynak = /const kabuk = '([^']+)'/.exec(main);
-  kk('kaynakta kabuk komutu var', !!kabukKaynak);
-  const kabuk = kabukKaynak ? kabukKaynak[1] : 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
+  // v3.112 — kabuk metni artık PARÇALI ('a' + 'b' …): tırnaklı parçaları birleştir.
+  const kb = /const kabuk = ([\s\S]*?);\n/.exec(main);
+  kk('kaynakta kabuk komutu var', !!kb);
+  const kabuk = kb
+    ? [...kb[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\n/g, '').replace(/\\"/g, '"')).join('')
+    : 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
 
-  const cocuk = cp.spawn('/bin/sh', ['-c', kabuk, 'sh', String(uyku.pid), hedef],
+  const cocuk = cp.spawn('/bin/sh', ['-c', kabuk, 'sh', String(uyku.pid), hedef, ''],
     { detached: true, stdio: 'ignore' });
   cocuk.unref();
   const bekle = (ms) => { try { cp.execSync('sleep ' + (ms / 1000)); } catch { } };

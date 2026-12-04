@@ -168,7 +168,7 @@ kontrol('Ed (önceden özetlenmemiş) reddedilir', cekirdek.minisign_dogrula(ice
     // tutarken başlatılırsa kilidi alamayıp hemen kapanır (uygulama açılmaz).
     // Doğru yol: kabuk, eski PID çıkana kadar bekler, sonra $APPIMAGE'ı exec eder.
     kontrol('yeni AppImage $APPIMAGE yolundan açılır',
-      /process\.env\.APPIMAGE/.test(yb) && /yeni_sureci_baslat\(hedef\)/.test(yb));
+      /process\.env\.APPIMAGE/.test(yb) && /yeni_sureci_baslat\(hedef, hedef \+ '\.bak'\)/.test(yb));
     kontrol('yeniden başlatma app.relaunch kullanmaz (tek-örnek kilidi yarışı)',
       !/app\.relaunch\(/.test(yb));
     kontrol('çıkış app.quit() ile (çerez yazımı beklensin)',

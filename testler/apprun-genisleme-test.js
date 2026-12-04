@@ -36,6 +36,9 @@ const ORTAM = new Set([
   'XDG_DATA_HOME',
   'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE', 'PATH', 'TMPDIR', 'PWD',
   'APPIMAGE', 'ARGV0', 'OWD', 'APPDIR',
+  // v3.111 — yapım damgası: AppRun kendi `export ARENA_KAYNAK_ID=` satırıyla
+  // varsayılan atar (${VAR:-…} deseni), kullanıcı ortamdan ezebilir.
+  'ARENA_KAYNAK_ID',
 ]);
 
 console.log('1) AppRun içinde TANIMSIZ kabuk değişkeni kullanılmıyor');
@@ -64,6 +67,10 @@ console.log('2) Değerler yer tutucu ile taşınıyor');
   ok('__ARENA_GUNC_OZET__ yer tutucusu var (v3.61 güncelleme özeti)',
      apprun.includes('__ARENA_GUNC_OZET__'));
   ok('__ARENA_GUNC_OZET__ dolduruluyor', /split\("__ARENA_GUNC_OZET__"\)\.join/.test(src));
+  // v3.111 — yapım damgası: yer tutucu VAR ve dolduruluyor (yoksa ikilide
+  // 'bilinmiyor' kalır — sessiz boşluk).
+  ok('__ARENA_KAYNAK_ID__ yer tutucusu var', apprun.includes('__ARENA_KAYNAK_ID__'));
+  ok('__ARENA_KAYNAK_ID__ dolduruluyor', /split\("__ARENA_KAYNAK_ID__"\)\.join/.test(src));
   ok('selftest satırı yer tutucuları kullanıyor',
      /selftest\s+: kodda __SELFTEST_KOD__ kontrol; calisma aninda en az __SELFTEST_ESIK__/.test(apprun));
 }
@@ -113,7 +120,9 @@ console.log('5) Uçtan uca: yer tutucular doldurulunca GERÇEK sayı çıkıyor'
       .split('__ARENA_APP_SURUM__').join(appSurum)
       .split('__ARENA_ELECTRON_SURUM__').join(electronSurum)
       // v3.106 — Electron kanalı deposu
-      .split('__ARENA_ELECTRON_REPO__').join('electron/electron');
+      .split('__ARENA_ELECTRON_REPO__').join('electron/electron')
+      // v3.111 — yapım damgası (destek: bu ikili hangi kaynaktan)
+      .split('__ARENA_KAYNAK_ID__').join('abc1234+0123456789ab');
     const satir = (dolu.match(/.*selftest\s+:.*/) || [''])[0].trim();
     ok('üretilen satırda BOŞ sayı yok', !/kodda\s{2,}kontrol/.test(satir), satir);
     ok('üretilen satırda GERÇEK sayılar var',

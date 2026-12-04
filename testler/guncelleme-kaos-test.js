@@ -163,6 +163,16 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
   kontrol('kaos10: yama sürümü = "yeni"', k3.durum === 'yeni', k3.durum);
   const k4 = cekirdek.guncelleme_karari('3.111.0', { surum: 'abc' });
   kontrol('kaos10: geçersiz manifest sürümü = "gecersiz"', k4.durum === 'gecersiz', k4.durum);
+  // v3.111 — ÖN SÜRÜM SIRALAMASI (ölçülen hata: sözlüksel karşılaştırma).
+  // '3.112.0-beta.10' yayınlandığında kurulu '3.112.0-beta.2' onu GÖRMELİ.
+  const k5 = cekirdek.guncelleme_karari('3.112.0-beta.2', { surum: '3.112.0-beta.10' });
+  kontrol('kaos10: beta.2 → beta.10 = "yeni" (sayısal parça)', k5.durum === 'yeni', k5.durum);
+  const k6 = cekirdek.guncelleme_karari('3.112.0-beta.10', { surum: '3.112.0-beta.2' });
+  kontrol('kaos10: beta.10 → beta.2 = "eski" (düşürme yok)', k6.durum === 'eski', k6.durum);
+  const k7 = cekirdek.guncelleme_karari('3.112.0-rc.1', { surum: '3.112.0' });
+  kontrol('kaos10: rc → release = "yeni"', k7.durum === 'yeni', k7.durum);
+  const k8 = cekirdek.guncelleme_karari('3.112.0', { surum: '3.112.0-rc.1' });
+  kontrol('kaos10: release → rc = "eski" (geri dönüş yok)', k8.durum === 'eski', k8.durum);
 }
 
 // --- Kaos 11: disk dolu / yazma izni yok (kopya aşamasında düşme) ---
@@ -205,6 +215,26 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
   fs.writeFileSync(path.join(s.kaynak, 'guncelleme.json.minisig'), imzala(Buffer.from(metin), ANA, 'surum:3.100.0'));
   const r = akis.kaynagi_oku(s.kaynak);
   kontrol('kaos13: ekstra alanlı manifest "var" (ileriye uyumlu)', r.durum === 'var', r.neden);
+}
+
+// --- Kaos 15: DİSK YETERSİZ — net mesaj, yarım kopya yok ---
+// Gerçek ölçüm: paket dosyası, boş alanın 3 katı kadar SPARSE olarak yaratılır.
+// Böylece ön denetim düşer ve kopya hiç başlamaz (kopya başlasaydı ENOSPC ile
+// yarıda kalırdı). Disk zaten doluysa da (boş ≈ 0) aynı sonuç beklenir.
+{
+  const s = depoKur();
+  const hedef = path.join(s.kaynak, 'ArenaAI-x86_64.AppImage');
+  const st = fs.statfsSync(s.kaynak);
+  const bos = Number(st.bavail) * Number(st.bsize);
+  fs.truncateSync(hedef, Math.max(bos * 3, 1024 * 1024 * 1024));
+  const r = akis.kaynagi_oku(s.kaynak);
+  const h = akis.paketi_hazirla(s.kaynak, r.manifest, s.kurulu, ANA.genelB64);
+  kontrol('kaos15: disk yetersizse REDDEDİLİR', h.basarili === false, h.neden || 'kabul edildi');
+  kontrol('kaos15: neden "disk yetersiz" + MB değerleri içerir',
+    /disk yetersiz/.test(String(h.neden)) && /MB/.test(String(h.neden)), String(h.neden));
+  kontrol('kaos15: mesaj hedef klasörü de söyler', String(h.neden).includes(s.kurulu));
+  kontrol('kaos15: yarım .part kalmadı', partKaldimi(s.kurulu).length === 0);
+  kontrol('kaos15: kurulu hedef bayt-bayt aynı', fs.readFileSync(s.hedef).equals(ANA_ESKI));
 }
 
 // --- Kaos 14: sha alanı küçük harf dışı büyük harf (manifest_dogrula katı) ---

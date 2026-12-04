@@ -126,11 +126,17 @@ function sahteOrtam(env, spawnKayit) {
       if (cagri) {
         const argumanlar = cagri[1].slice(2);   // [kabukAdi, kabukMetni, pid, ...argv]
         const kabukMetni = cagri[1][1];
+        // v3.112 — kabuk hedefi/yedeği ayrı argüman alır; geri dönüş dalı da
+        // exec eder. İki desen birlikte ölçülür.
         kk('kabuk eski PID çıkmadan exec etmez (kill -0 bekler)',
-          /kill -0/.test(kabukMetni) && /exec "\$@"/.test(kabukMetni));
+          /kill -0/.test(kabukMetni) && /hedef="\$1"; yedek="\$2"/.test(kabukMetni) &&
+          (/exec "\$hedef" "\$@"/.test(kabukMetni) || /exec "\$@"/.test(kabukMetni)));
         kk('kabuk eski sürecin PID\'ini bekliyor', argumanlar.includes('424242'));
-        const argv = argumanlar.slice(2);
-        kk('yeni electron ikili ilk argüman', argv[0] === '/kullanici/electron', argv.join(' '));
+        // v3.112 — argumanlar = [sh, PID, hedef, yedek, ...ekArg] → ekArg 4'ten
+        const argv = argumanlar.slice(4);
+        // v3.112 — hedef artık AYRI argüman (argumanlar[2]); ekArg ondan sonra
+        kk('yeni electron ikili hedef argümanı', argumanlar[2] === '/kullanici/electron',
+          argumanlar.join(' '));
         kk('eski mount APPDIR ortamdan silindi',
           (() => { const env = cagri[2] || {}; return !('APPDIR' in env); })()
           || (cagri[2] && cagri[2].APPDIR === undefined));
@@ -153,8 +159,12 @@ function sahteOrtam(env, spawnKayit) {
       api3.devir_planla('AppImage 3.100.0');   // hedef null → guncelleme_hedef_dosya
       await api3.devir_yap();
       const a3 = kayit3[0][1].slice(2);
+      // v3.112 — a3 = [sh, PID, hedef, yedek]
+      const a3hedef = a3[2], a3yedek = a3[3];
       kk('AppImage hedefi yalnız AppImage yolunu verir',
-        a3[a3.length - 1] === '/tmp/sahte-AppImage' && !a3.includes('/kullanici/app'));
+        a3hedef === '/tmp/sahte-AppImage' && !a3.includes('/kullanici/app'), a3.join(' '));
+      kk('AppImage devrinde yedek yolu (.bak) geçirilir',
+        a3yedek === '/tmp/sahte-AppImage.bak', String(a3yedek));
 
       gercekZipOlcumu();
     })();

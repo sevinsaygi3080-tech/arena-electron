@@ -34,7 +34,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.4.1"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.111.0"
+BETIK_SURUM="3.112.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.4.1). Baska surumde kullanilmaz.
@@ -359,19 +359,32 @@ function gl(mesaj) {
       // oluyordu (makinedeki her kullanıcı okuyabilir). Artık 0600.
       try { fs.chmodSync(GUNLUK_YOL, GUNLUK_IZIN); } catch { }
     }
-    // v3.50 — BOYUT: eski kod boyutu YALNIZ ilk yazmada kontrol ediyordu →
-    // uzun oturumda günlük sınırsız büyüyordu. Artık periyodik.
-    GUNLUK_YAZIM++;
-    if (GUNLUK_YAZIM % 200 === 0) {
-      try {
-        if (fs.statSync(GUNLUK_YOL).size > GUNLUK_AZAMI_BAYT) {
-          const satirlar = fs.readFileSync(GUNLUK_YOL, 'utf8').split('\n');
-          fs.writeFileSync(GUNLUK_YOL, satirlar.slice(-1000).join('\n'), { mode: GUNLUK_IZIN });
-        }
-      } catch { }
+    // v3.111 — İZİN (ölçüldü: dosya yokken chmod ENOENT ile yutuluyor ve
+    // dosya umask izniyle 0664 kalıyordu). Dosya önce 0600 ile oluşturulur.
+    if (!fs.existsSync(GUNLUK_YOL)) {
+      fs.writeFileSync(GUNLUK_YOL, '', { mode: GUNLUK_IZIN });
+      try { fs.chmodSync(GUNLUK_YOL, GUNLUK_IZIN); } catch { }
     }
+    GUNLUK_YAZIM++;
     fs.appendFileSync(GUNLUK_YOL, `[${new Date().toISOString()}] ${mesaj}\n`);
-    if (GUNLUK_YAZIM % 200 === 1) { try { fs.chmodSync(GUNLUK_YOL, GUNLUK_IZIN); } catch { } }
+    // Budama yazımdan SONRA (ölçüldü: önce yapılırsa dosya sınırı bir satır
+    // aşıp kalıyordu — 1.048.773 > 1.048.576). Sınır KESİN tutulur; kuyruk
+    // SATIR sayısıyla değil BAYT bütçesiyle alınır (sınırın 1/4'ü): uzun
+    // satırlarda "son 1000 satır" kuralı sınırı tutmuyordu.
+    try {
+      if (fs.statSync(GUNLUK_YOL).size > GUNLUK_AZAMI_BAYT) {
+        const satirlar = fs.readFileSync(GUNLUK_YOL, 'utf8').split('\n');
+        const butce = Math.floor(GUNLUK_AZAMI_BAYT / 4);
+        const secili = [];
+        let toplam = 0;
+        for (let i = satirlar.length - 1; i >= 0; i--) {
+          const b = Buffer.byteLength(satirlar[i], 'utf8') + 1;
+          if (toplam + b > butce) break;
+          secili.unshift(satirlar[i]); toplam += b;
+        }
+        fs.writeFileSync(GUNLUK_YOL, secili.join('\n'), { mode: GUNLUK_IZIN });
+      }
+    } catch { }
   } catch { /* günlük yazılamıyorsa sessiz geç */ }
   if (process.env.ARENA_DEBUG) console.log('[arena] ' + mesaj);
 }
@@ -915,6 +928,30 @@ function surum_coz(metin) {
   return { major: +m[1], minor: +m[2], patch: +m[3], on: m[4] || '' };
 }
 
+// v3.111 — ÖN SÜRÜM SIRALAMASI (ölçülen hata): ön sürüm metni SÖZLÜKSEL
+// karşılaştırılıyordu → 'beta.10' < 'beta.2' sanılıyor ve yeni beta yayını
+// "eski" diye KURULMUYORDU (1.0.0-beta.2 vs 1.0.0-beta.10 → +1 döndü).
+// Semver kuralı: nokta parçaları; sayısal parça SAYI olarak, sayısal <
+// alfanümerik, eksik parça daha eskidir.
+function on_karsilastir(a, b) {
+  const ap = String(a).split('.');
+  const bp = String(b).split('.');
+  for (let i = 0; i < Math.max(ap.length, bp.length); i++) {
+    const x = ap[i], y = bp[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const xs = /^[0-9]+$/.test(x), ys = /^[0-9]+$/.test(y);
+    if (xs && ys) {
+      if (+x !== +y) return +x < +y ? -1 : 1;
+    } else if (xs !== ys) {
+      return xs ? -1 : 1;        // sayısal tanımlayıcı alfanümerikten ÖNCE
+    } else if (x !== y) {
+      return x < y ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
 function surum_karsilastir(a, b) {
   const x = surum_coz(a);
   const y = surum_coz(b);
@@ -925,7 +962,7 @@ function surum_karsilastir(a, b) {
   if (x.on === y.on) return 0;
   if (!x.on) return 1;      // sürüm (release) > ön sürüm
   if (!y.on) return -1;
-  return x.on < y.on ? -1 : 1;
+  return on_karsilastir(x.on, y.on);
 }
 
 function guncelleme_karari(mevcut, manifest) {
@@ -1299,6 +1336,38 @@ async function electron_calisma_kurulumu(surum, sha256) {
   return { basarili: true, surum: String(surum), bin, appDir };
 }
 
+// v3.112 — ESKİ ÇALIŞMA ZAMANI SÜRÜMLERİNİ TEMİZLE.
+// ÖLÇÜLEN SIZINTI: her Electron güncellemesi kullanıcı dizinine ~275 MB açar ve
+// HİÇBİR sürüm silinmiyordu (diski sessizce şişirir, kullanıcı elle silmez).
+// Kural: KULLAN işaretindeki sürüm + ondan bir önceki (geri dönüş yedeği)
+// tutulur; 7 günden yeni dizinler silinmez (henüz etkinleşmemiş olabilir).
+// KULLAN yoksa hiçbir şey silinmez (paket içi Electron kullanılıyor olabilir).
+function electron_eski_surumleri_temizle() {
+  try {
+    const kok = electron_calisma_koku();
+    let kullan = '';
+    try { kullan = fs.readFileSync(path.join(kok, 'KULLAN'), 'utf8').trim(); } catch { return; }
+    if (!/^[0-9][0-9A-Za-z.+-]*$/.test(kullan)) return;
+    const surumler = fs.readdirSync(kok, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && /^[0-9]/.test(d.name))
+      .map((d) => d.name).sort(surum_karsilastir);
+    const yedekIdx = surumler.indexOf(kullan) - 1;
+    const korunan = new Set([kullan]);
+    if (yedekIdx >= 0) korunan.add(surumler[yedekIdx]);
+    const simdi = Date.now();
+    for (const ad of surumler) {
+      if (korunan.has(ad)) continue;
+      const yol = path.join(kok, ad);
+      try {
+        const yas = simdi - fs.statSync(yol).mtimeMs;
+        if (yas < 7 * 24 * 3600 * 1000) continue;
+        fs.rmSync(yol, { recursive: true, force: true });
+        gl('güncelleme: eski Electron sürümü silindi (' + ad + ')');
+      } catch (e) { gl('güncelleme: eski sürüm silinemedi (' + ad + '): ' + ((e && e.message) || e)); }
+    }
+  } catch (e) { gl('güncelleme: sürüm temizliği: ' + ((e && e.message) || e)); }
+}
+
 // Küçük bir metin dosyasını HTTPS ile indirir (yönlendirme takibi + sınır).
 function https_metin(adres, yon) {
   const derinlik = yon || 0;
@@ -1557,6 +1626,27 @@ function guncelleme_paketi_hazirla(kaynak, manifest, hedefKlasor, genelAnahtar) 
 
     const gecici = path.join(hedefKlasor, manifest.dosya + '.part');
     fs.mkdirSync(hedefKlasor, { recursive: true, mode: 0o700 });
+
+    // v3.112 — ÖN DENETİM: disk doluysa kopya yarıda kalıp "ENOSPC" gibi
+    // anlaşılmaz bir hata veriyordu (ölçüldü: kaos testinde temizleniyordu ama
+    // kullanıcıya neden gösterilmiyordu). Gereken yer = paket boyu + AppImage
+    // yedeği (atomik yerleştirme hedefi .bak'a taşır) + %10 pay.
+    try {
+      const st = fs.statfsSync ? fs.statfsSync(hedefKlasor) : null;
+      if (st) {
+        const bosBayt = Number(st.bavail) * Number(st.bsize);
+        const paketBayt = fs.statSync(kaynakDosya).size;
+        let kuruluBayt = 0;
+        try { kuruluBayt = fs.statSync(hedefKlasor + '/ArenaAI-x86_64.AppImage').size; } catch { }
+        const gerekli = Math.ceil((paketBayt + kuruluBayt) * 1.1);
+        if (bosBayt < gerekli) {
+          return { basarili: false,
+            neden: 'disk yetersiz: ' + Math.round(gerekli / 1048576) + ' MB gerekli, ' +
+              Math.round(bosBayt / 1048576) + ' MB boş (' + hedefKlasor + ')' };
+        }
+      }
+    } catch { /* statfs yoksa/başarısızsa denetim atlanır, kopya yine denenir */ }
+
     fs.copyFileSync(kaynakDosya, gecici);
 
     const icerik = fs.readFileSync(gecici);
@@ -2103,18 +2193,39 @@ function devir_uygun_mu() {
 // Bu yüzden: kabuk, bu sürecin PID'i çıkana kadar bekler, SONRA exec eder.
 // Argüman dizisi esnek: AppImage (tek yol) ya da çalışma zamanı değişimi
 // (yeni electron + --no-sandbox + ozone + uygulama dizini).
-function yeni_sureci_baslat(hedef, ...ekArg) {
+// v3.112 — GERİ DÖNÜŞ (rollback). ÖLÇÜLEN BOŞLUK: kurulum sonrası yeni
+// AppImage başlatılıyordu ve `.bak` öylece kalıyordu; yeni dosya HİÇ açılmazsa
+// (bozuk/kısmi paket, mount hatası) kullanıcı TUĞLAYA dönüyordu ve `.bak`'ı elle
+// geri almayı bilmiyordu. Artık yeni süreç 10 sn boyunca yaşamazsa yedek geri
+// konup ESKİ sürüm açılır; yaşarsa (yavaş makine dahil) dokunulmaz.
+// 10 sn ölçütü bilinçli: exec hatası/anında çökme yakalanır, yavaş açılış yanlış
+// geri dönüş üretmez (süreç yaşıyorsa kill -0 başarılıdır).
+function yeni_sureci_baslat(hedef, yedek, ...ekArg) {
   const env = { ...process.env, ARENA_DEVRAL: '1' };
   delete env.APPDIR; delete env.OWD; delete env.ARGV0;   // eski mount ortamını taşıma
-  const kabuk = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
+  // v3.112 — geri dönüş İŞARET BIRAKIR: kullanıcı sessizce eski sürüme
+  // döndüğünü fark etmiyordu ("güncelleme çalışmıyor" gizemi). İşareti bir
+  // sonraki açılış okur, günlüğe yazar ve kullanıcıya SÖYLER.
+  const geriIsaret = String(hedef || '') + '.geri-donus';
+  const kabuk = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; ' +
+    'hedef="$1"; yedek="$2"; isaret="$3"; shift 3; ' +
+    '"$hedef" "$@" >/dev/null 2>&1 & y=$!; ' +
+    'sleep 10; if kill -0 "$y" 2>/dev/null; then exit 0; fi; ' +
+    'if [ -n "$yedek" ] && [ -f "$yedek" ]; then ' +
+    'mv -f "$yedek" "$hedef"; ' +
+    'if [ -n "$isaret" ]; then printf "%s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$isaret" 2>/dev/null; fi; ' +
+    'exec "$hedef" "$@"; fi';
   const c = require('node:child_process').spawn('/bin/sh',
-    ['-c', kabuk, 'sh', String(process.pid), hedef].concat(ekArg || []),
+    ['-c', kabuk, 'sh', String(process.pid), hedef, String(yedek || ''), geriIsaret].concat(ekArg || []),
     { detached: true, stdio: 'ignore', env });
   c.unref();
   return true;
 }
 async function devir_yap() {
   let argv = null;
+  // v3.112 — yedek yolu YALNIZ AppImage devrinde var (atomik_yerlestir bırakır).
+  // Electron çalışma zamanı devrinde yedek kavramı yok → geri dönüş denenmez.
+  let yedek = null;
   if (DEVIR_HEDEF && DEVIR_HEDEF.tur === 'electron' && DEVIR_HEDEF.bin && DEVIR_HEDEF.appDir) {
     // v3.105 — ÇALIŞMA ZAMANI devri: eski mount'un uygulama dizini KULLANILAMAZ;
     // bu süreç çıkınca AppImage runtime mount'u da söker. Kurulum sırasında
@@ -2129,6 +2240,7 @@ async function devir_yap() {
     const hedef = guncelleme_hedef_dosya();
     if (!hedef) { DEVIR_BEKLIYOR = false; DEVIR_HEDEF = null; return; }
     argv = [hedef];
+    yedek = hedef + '.bak';
   }
   DEVIR_BEKLIYOR = false;
   DEVIR_HEDEF = null;
@@ -2140,7 +2252,7 @@ async function devir_yap() {
   // Çıkış niyeti: pencere kapanış engeli kaldırılır, yoksa süreç ASILI kalır
   // ve yeni sürüm hiç başlamaz (ölçüldü).
   try { cikis_niyeti_ayarla(); } catch { }
-  yeni_sureci_baslat(argv[0], ...argv.slice(1));
+  yeni_sureci_baslat(argv[0], yedek, ...argv.slice(1));
   gl('güncelleme: boşta devir — yeni sürüm başlatıldı, bu süreç kapanıyor');
   app.quit();
 }
@@ -2197,7 +2309,7 @@ function guncelleme_yeniden_baslat() {
     // Çıkış niyeti: pencere kapanış engeli kaldırılsın (yoksa süreç asılı kalır).
     try { cikis_niyeti_ayarla(); } catch { }
     // app.relaunch DEĞİL: kilit yarışı (yukarıdaki yeni_sureci_baslat açıklaması).
-    yeni_sureci_baslat(hedef);
+    yeni_sureci_baslat(hedef, hedef + '.bak');
     gl('güncelleme: yeniden başlatılıyor — ' + hedef);
     // app.exit() DEĞİL app.quit(): çıkışta çerez yazımı (flushStore) beklensin.
     app.quit();
@@ -4359,6 +4471,7 @@ function tani_calistir() {
   ekle('GPU hızlandırma', GPU_ACIK ? 'AÇIK (ARENA_GPU=1)' : 'kapalı (varsayılan)');
   ekle('Kullanıcı verisi', app.getPath('userData'));
   ekle('Günlük dosyası', gunluk_dosyasi());
+  ekle('Yapım kaynağı', process.env.ARENA_KAYNAK_ID || 'bilinmiyor');
   ekle('Aktarma portu', AKTARMA_PORTU + ' (boş mu: ' + (() => {
     try { const s = require('node:net').createServer(); s.listen(AKTARMA_PORTU, '127.0.0.1'); s.close(); return 'evet'; } catch { return 'HAYIR'; }
   })() + ')');
@@ -4886,7 +4999,10 @@ if (TANI) {
   // v3.104 — Sinyal işleyicileri BURADA kurulur (Electron hazır olduktan sonra).
   // Modül yüklenirken kurulan kayıt sessizce etkisiz kalıyordu.
   try { sinyal_isleyicilerini_kur(); } catch { }
-  gl('--- uygulama başladı (sürüm ' + app.getVersion() + ', Electron ' + process.versions.electron + ')');
+  // v3.111 — yapım damgası günlükte: destek "hangi derleme" sorusunu
+  // kullanıcıya sormadan yanıtlar.
+  gl('--- uygulama başladı (sürüm ' + app.getVersion() + ', Electron ' + process.versions.electron +
+     ', kaynak ' + (process.env.ARENA_KAYNAK_ID || 'bilinmiyor') + ')');
   // v3.50: önceki oturumda SIGKILL ile kalmış çerez kopyalarını süpür
   try { eski_cerez_kopyalarini_supur(); } catch { }
   gl('DISPLAY=' + (process.env.DISPLAY || '(yok)') + ' oturum=' + (process.env.XDG_SESSION_TYPE || '?') +
@@ -5021,6 +5137,31 @@ try {
     // v3.44: child-process-gone modül seviyesinde kayıtlı (aşağıda)
   } catch { }
 
+
+  // v3.112 — GERİ DÖNÜŞ BİLDİRİMİ: önceki açılışta yeni sürüm açılamayıp
+  // yedeğe dönüldüyse kullanıcıya SÖYLE (sessiz dönüş "güncelleme çalışmıyor"
+  // gizemine dönüşüyordu).
+  try {
+    const gd = process.env.APPIMAGE ? String(process.env.APPIMAGE) + '.geri-donus' : '';
+    if (gd && fs.existsSync(gd)) {
+      let zaman = '';
+      try { zaman = fs.readFileSync(gd, 'utf8').trim(); } catch { }
+      try { fs.unlinkSync(gd); } catch { }
+      gl('güncelleme: GERİ DÖNÜŞ — yeni sürüm açılamadı, önceki sürüme dönüldü' +
+        (zaman ? ' (' + zaman + ')' : ''));
+      setTimeout(() => {
+        try {
+          dialog_yerine_bildirim('Güncelleme geri alındı',
+            'Yeni sürüm açılamadığı için önceki sürüme dönüldü. Ayarlarınız ve ' +
+            'oturumunuz korundu. Sorun sürerse güncellemeyi yeniden deneyin.');
+        } catch { }
+      }, 2500);
+    }
+  } catch { }
+
+  // v3.112 — eski çalışma zamanı sürümlerini süpür (açılış yolunu
+  // yavaşlatmasın diye 20 sn sonra; KULLAN işareti yoksa hiçbir şey silinmez).
+  setTimeout(() => { try { electron_eski_surumleri_temizle(); } catch { } }, 20000).unref();
 
   // Pencere olusturma HIC sessiz kalmamali: bir adim hata verse bile
   // elde ne varsa gosterilir ve gunluge yazilir.
@@ -7018,6 +7159,10 @@ export LD_LIBRARY_PATH="$APPDIR/usr/lib:${LD_LIBRARY_PATH:-}"
 # kullanilmiyordu → "APP_URL=... ./betik" sessizce yok sayiliyordu.
 # Buradaki deger YALNIZ varsayilandir: kullanici ARENA_URL=... ile ezebilir.
 export ARENA_URL="${ARENA_URL:-__ARENA_URL__}"
+# v3.111 — YAPIM DAMGASI: destek için çalışan ikilinin kaynağı. appimage-info
+# ve --selftest günlüğünde görünür; kullanıcı "bozuk" dediğinde hangi
+# derlemenin konuşulduğu tartışmasız olur.
+export ARENA_KAYNAK_ID="${ARENA_KAYNAK_ID:-__ARENA_KAYNAK_ID__}"
 
 if [ ! -x "$ELECTRON" ]; then
     echo "HATA: paket bozuk — Electron ikilisi yok: $ELECTRON" >&2
@@ -7097,6 +7242,7 @@ case "${1:-}" in
         echo "  site       : ${ARENA_URL:-https://arena.ai}"
         echo "  paket      : $APPDIR"
         echo "  surum      : __ARENA_APP_SURUM__"
+        echo "  kaynak     : __ARENA_KAYNAK_ID__"
         echo "  electron   : __ARENA_ELECTRON_SURUM__"
         echo "  e-kanal    : __ARENA_ELECTRON_REPO__"
         echo "  cekmece    : Goster/Gizle, Hepsi Sec, Kes, Kopyala, Yapistir, Cikis"
@@ -7314,6 +7460,9 @@ if (s.includes("__ARENA_GUNC_OZET__")) {
 }
 // v3.63 — uygulama + electron surumu (appimage-info ciktisi)
 if (s.includes("__ARENA_APP_SURUM__")) s = s.split("__ARENA_APP_SURUM__").join(appSurum);
+// v3.111 — YAPIM DAMGASI: destek için "bu ikili hangi kaynaktan" sorusunun
+// tek yanıtı. Derleme zamanındaki git kısaltması + içerik parmak izi.
+if (s.includes("__ARENA_KAYNAK_ID__")) s = s.split("__ARENA_KAYNAK_ID__").join(process.env.KAYNAK_ID || "bilinmiyor");
 if (s.includes("__ARENA_ELECTRON_SURUM__")) s = s.split("__ARENA_ELECTRON_SURUM__").join(electronSurum);
 // v3.106 — Electron kanalı deposu (appimage-info ciktisinda gorunur)
 if (s.includes("__ARENA_ELECTRON_REPO__")) s = s.split("__ARENA_ELECTRON_REPO__").join(electronRepo || "electron/electron");
@@ -7526,6 +7675,15 @@ fi
 echo "== 7) AppImage uretiliyor"
 export APPIMAGE_EXTRACT_AND_RUN=1
 rm -f /app/ArenaAI-x86_64.AppImage
+# v3.111 — REPRODUCIBLE: tüm AppDir mtime'ları SDE'ye çekilir; aynı kaynak
+# aynı sha'yı üretir. SDE docker run -e ile geçirilir (yoksa normalleştirme
+# yapılmaz ve summary 'sde: yok' der — sessiz varsayım yok).
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+  find "$APPDIR" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+  echo "   mtime normalizasyonu: @$SOURCE_DATE_EPOCH"
+else
+  echo "   mtime normalizasyonu YOK (SOURCE_DATE_EPOCH tanımsız)" >&2
+fi
 ARCH=x86_64 /app/appimagetool --no-appstream "$APPDIR" /app/ArenaAI-x86_64.AppImage \
     > "$LOG/appimagetool.log" 2>&1 \
     || { echo "HATA: appimagetool basarisiz"; tail -30 "$LOG/appimagetool.log"; exit 1; }
@@ -7570,6 +7728,7 @@ echo "== 9) Ozet"
   echo "  appdir   : $(du -sh "$APPDIR" | cut -f1)"
   echo "  appimage : $(du -h /app/ArenaAI-x86_64.AppImage | cut -f1)"
   echo "  kaynak   : ${KAYNAK_ID:-bilinmiyor}"
+  echo "  sde      : ${SOURCE_DATE_EPOCH:-yok}"
   echo "  sha256   : $(sha256sum /app/ArenaAI-x86_64.AppImage | cut -d' ' -f1)"
   echo "  testler  : $(grep -c '^\[selftest\] OK' "$LOG/smoke-ui.txt") kontrol gecti"
 } | tee "$LOG/summary.txt"
@@ -7647,10 +7806,14 @@ if command -v flock >/dev/null 2>&1; then
 fi
 rm -rf "$OUTPUT_DIR/work"
 mkdir -p "$OUTPUT_DIR/work"
+# v3.111 — REPRODUCIBLE BUILD: SDE varsayılanı son commitin zamanı
+SDE="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 0)}"
+bilgi "Kaynak tarihi (SDE): $SDE"
 if ! komut_logla "$LOG_DIR/paketle.log" docker run --rm \
         -e "HOST_UID=$(id -u)" -e "HOST_GID=$(id -g)" \
         -e "APP_URL=$APP_URL" \
         -e "SURUM=$SURUM" \
+        -e "SOURCE_DATE_EPOCH=$SDE" \
         -e "ELECTRON_VERSION=$ELECTRON_SURUM" \
         -e "ARENA_RUN_UI_TEST=${ARENA_RUN_UI_TEST:-}" \
         -e "ARENA_UI_TEST_TIMEOUT=${ARENA_UI_TEST_TIMEOUT:-180}" \
@@ -7692,6 +7855,7 @@ if [ -s "$OUTPUT_DIR/$APPIMAGE_ADI" ]; then
         echo "surum   : $SURUM"
         echo "electron: $ELECTRON_SURUM"
         echo "kaynak  : ${KAYNAK_ID:-bilinmiyor}"
+        echo "sde     : $SDE"
         echo "sha256  : $(sha256sum "$OUTPUT_DIR/$APPIMAGE_ADI" | cut -d' ' -f1)"
         echo "boyut   : $(stat -c %s "$OUTPUT_DIR/$APPIMAGE_ADI" 2>/dev/null || wc -c < "$OUTPUT_DIR/$APPIMAGE_ADI")"
     } > "$OUTPUT_DIR/.derleme-tamam"

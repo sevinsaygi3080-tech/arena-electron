@@ -97,6 +97,10 @@ kos_node test-guncelleme guncelleme/testler/test-guncelleme.js
 kos_node devir-test testler/devir-test.js
 kos_node guncelleme-devir-zincir testler/guncelleme-devir-zincir-test.js
 kos_node guncelleme-kaos testler/guncelleme-kaos-test.js
+kos_node tekrarlanabilir testler/tekrarlanabilir-derleme-test.js
+kos_node gunluk testler/gunluk-test.js
+kos_node geri-donus testler/guncelleme-geri-donus-test.js
+kos_node eski-surum testler/electron-eski-surum-test.js
 kos_node electron-sha testler/electron-sha-test.js
 kos_node electron-devir testler/electron-devir-test.js
 
@@ -149,6 +153,11 @@ else
   printf '==> %-14s ATLANDI (betik yok)\n' gercek-selftest
   atlanan=$((atlanan + 1))
 fi
+
+# v3.111 — ÖN-KAPI: sızıntı/sürüklenme denetimi (anahtar repoda mı, main.js
+# kaynaktan farklı mı, yama imzası bayat mı). Testlerden SONRA koşar: kodun
+# gerçek hali üzerinde ölçüm yapar.
+kos on-kapi node testler/on-kapi-test.js
 
 echo
 # DÜZELTME: Hata varken `else` dalı YOKTU. Betik "TÜM TESTLER GEÇTİ"

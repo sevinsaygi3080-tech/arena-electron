@@ -89,8 +89,13 @@ console.log('  --- 2) günlük dosyası: izin + sınırsız büyüme ---');
   const fn = al('gl');
   kk('gl() var', !!fn);
   kk('izin 0600 olarak ayarlanıyor', /0o600|chmodSync/.test(fn || ''));
-  kk('boyut denetimi HER yazmada değil, periyodik (200)',
-    /%\s*200/.test(fn || ''));
+  // v3.111 — ESKİ ÖLÇÜT TERSTİ: "periyodik (200)" kontrolü `% 200 === 0`
+  // sayacını arıyordu; o tasarım ÖLÇÜLEN HATAYI üretiyordu (kısa oturumlarda
+  // sayaç 200'ün katına denk gelmediği için budama HİÇ çalışmıyordu: 24.950
+  // satır / 2.6 MB). Doğru ölçüt DOSYA BOYUTUDUR; gerçek ölçüm
+  // testler/gunluk-test.js'te (8/8). Burada yalnız yapısal bakılır.
+  kk('boyut denetimi dosya boyutuna bağlı (sayaç katına değil)',
+    /statSync\(GUNLUK_YOL\)\.size\s*>\s*GUNLUK_AZAMI_BAYT/.test(fn || ''));
   kk('boyut aşınca kırpılıyor (yalnız ilk yazmada değil)',
     /GUNLUK_AZAMI_BAYT/.test(fn || '') && (fn.match(/GUNLUK_AZAMI_BAYT/g) || []).length >= 1);
   kk('sabitler doğru tanımlı',

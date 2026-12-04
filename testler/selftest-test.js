@@ -250,6 +250,24 @@ console.log('  --- 5) selftest ile testler çelişmiyor mu ---');
   kk('selftest çıkış yazımını ölçüyor', /çıkış: zaman aşımı/.test(st));
 }
 
+console.log('  --- 6) dalgalanma koruması (v3.111, ölçüldü: 151/152) ---');
+{
+  // ÖLÇÜLEN HATA: engelleme sayaçları olaydan ASENKRON artıyor; sabit
+  // `await bekle(N)` yük altında yetmediği için 'harici istekler sessizce
+  // engellendi' kontrolü tek tek düşüyordu (151/152). Düzeltme: sayaç
+  // YOKLANIR. Aşağıdaki kontroller o düzeltmenin sessizce geri alınmasını
+  // engeller — sabit beklemeye dönülürse burada kırılır.
+  kk('gezinme sayacı yoklanıyor (sabit bekleme değil)',
+    /for \(let _i = 0; _i < 60 && sayac\.gezinmeEngellendi === 0/.test(st));
+  kk('harici engelleme sayacı yoklanıyor',
+    /for \(let _i = 0; _i < 60 && sayac\.hariciEngellendi === 0/.test(st));
+  // Tıklamasız harici engelleme dalı arena-disar-ac: şemasıyla ölçülür;
+  // https example.com adresi v3.31 politikasında UYGULAMA-İÇİ pencere açar
+  // ve sayacı artırmaz (eski yanlış düzenek — geri dönerse yine dalgalanır).
+  kk('harici-engelleme dalı sayaç artıran şemayla ölçülüyor',
+    /arena-disar-ac:https:\/\/example\.com\/gezinme-test/.test(st));
+}
+
 console.log('');
 console.log(hata === 0 ? 'SONUÇ: SELFTEST GÜVENİLİR (' + (toplam - hata) + '/' + toplam + ')'
   : 'SONUÇ: ' + hata + ' HATA (' + (toplam - hata) + '/' + toplam + ')');

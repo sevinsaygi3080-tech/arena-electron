@@ -86,8 +86,11 @@ kk('devirde yeni süreç başlatılır', /yeni_sureci_baslat\(/.test(yapFn));
 
 const baslatFn = islev('yeni_sureci_baslat') || '';
 kk('yeni_sureci_baslat tanımlı', !!baslatFn);
+// v3.112 — kabuk hedefi/yedeği ayrı argüman olarak alır ve geri dönüş dalı da
+// exec eder; iki desen birlikte ölçülür.
 kk('yeni süreç eski PID çıkana kadar bekler',
-  /kill -0/.test(baslatFn) && /exec "\$@"/.test(baslatFn));
+  /kill -0/.test(baslatFn) && /hedef="\$1"; yedek="\$2"/.test(baslatFn) &&
+  (/exec "\$hedef" "\$@"/.test(baslatFn) || /exec "\$@"/.test(baslatFn)));
 kk('app.relaunch kullanılmaz (tek-örnek kilidi yarışı)',
   !/app\.relaunch\(/.test(baslatFn));
 
@@ -200,16 +203,21 @@ function yayinSirasiTesti() {
 
 // --- 5) GERÇEK SÜREÇ ÖLÇÜMÜ -------------------------------------------------
 // Kabuk komutu kaynaktan ALINIR; böylece test koddaki komutu doğrular.
-const kabukKaynak = /const kabuk = '([^']+)'/.exec(main);
+// v3.112 — kabuk metni PARÇALI string birleşimi; parçalar birleştirilir.
+const kabukKaynak = /const kabuk = ([\s\S]*?);\n/.exec(main);
 kk('kaynakta kabuk komutu tanımlı', !!kabukKaynak);
-if (kabukKaynak) {
+const KABUK = kabukKaynak
+  ? [...kabukKaynak[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)]
+    .map((m) => m[1].replace(/\\n/g, '').replace(/\\"/g, '"')).join('')
+  : '';
+if (KABUK) {
   const os = require('node:os');
   const gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-zincir-'));
   const isaret = path.join(gecici, 'basladi');
   const hedef = path.join(gecici, 'hedef.sh');
   fs.writeFileSync(hedef, '#!/bin/sh\necho basladi > "' + isaret + '"\n', { mode: 0o755 });
   const uyku = cp.spawn('/bin/sh', ['-c', 'sleep 2'], { stdio: 'ignore' });
-  const cocuk = cp.spawn('/bin/sh', ['-c', kabukKaynak[1], 'sh', String(uyku.pid), hedef],
+  const cocuk = cp.spawn('/bin/sh', ['-c', KABUK, 'sh', String(uyku.pid), hedef, ''],
     { detached: true, stdio: 'ignore' });
   cocuk.unref();
   try { cp.execSync('sleep 0.7'); } catch { }

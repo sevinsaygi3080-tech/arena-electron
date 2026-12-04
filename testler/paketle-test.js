@@ -261,6 +261,29 @@ const ebBlok = (() => {
 })();
 kk('Electron yer tutucu bloğu tek tırnak içermez (node -e bozulmaz)',
   ebBlok.length > 0 && ebBlok.indexOf("'") < 0);
+// v3.111 — YAPIM DAMGASI (destek): derleme kaynağı ikilinin İÇİNDE görünmeli.
+// Ölçüldü: damga yalnız summary.txt'de kalırsa kullanıcı "bozuk" dediğinde
+// hangi derlemenin konuşulduğu bilinmiyor.
+{
+  const apprun = (() => {
+    const i = b.indexOf("cat > \"$APPDIR/AppRun\" <<'APPRUN'");
+    if (i < 0) return '';
+    const j = b.indexOf('\nAPPRUN\n', i);
+    return j > i ? b.slice(i, j) : '';
+  })();
+  kk('AppRun yapım damgası yer tutucusu taşır', /__ARENA_KAYNAK_ID__/.test(apprun));
+  kk('AppRun damgayı ARENA_KAYNAK_ID olarak dışa verir',
+    /export ARENA_KAYNAK_ID="\$\{ARENA_KAYNAK_ID:-__ARENA_KAYNAK_ID__\}"/.test(apprun));
+  kk('AppRun --appimage-info damgayı gösterir',
+    /echo "  kaynak     : __ARENA_KAYNAK_ID__"/.test(apprun));
+  kk('main.js günlükte damgayı yazar',
+    /kaynak ' \+ \(process\.env\.ARENA_KAYNAK_ID \|\| 'bilinmiyor'\)/.test(b));
+  kk('main.js --tani damgayı gösterir', /ekle\('Yapım kaynağı'/.test(b));
+  kk('docker build-arg KAYNAK_ID geçiriliyor', /--build-arg "KAYNAK_ID=\$KAYNAK_ID"/.test(b));
+  kk('Dockerfile KAYNAK_ID argümanını ENV yapar',
+    /ARG KAYNAK_ID=/.test(b) && /ENV KAYNAK_ID=\$KAYNAK_ID/.test(b));
+}
+
 console.log('');
 console.log(hata === 0 ? 'SONUÇ: PAKETLEME SAĞLAM (' + (toplam - hata) + '/' + toplam + ')'
   : 'SONUÇ: ' + hata + ' HATA (' + (toplam - hata) + '/' + toplam + ')');

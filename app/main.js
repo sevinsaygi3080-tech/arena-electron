@@ -1902,13 +1902,20 @@ function devir_uygun_mu() {
 function yeni_sureci_baslat(hedef, yedek, ...ekArg) {
   const env = { ...process.env, ARENA_DEVRAL: '1' };
   delete env.APPDIR; delete env.OWD; delete env.ARGV0;   // eski mount ortamını taşıma
+  // v3.112 — geri dönüş İŞARET BIRAKIR: kullanıcı sessizce eski sürüme
+  // döndüğünü fark etmiyordu ("güncelleme çalışmıyor" gizemi). İşareti bir
+  // sonraki açılış okur, günlüğe yazar ve kullanıcıya SÖYLER.
+  const geriIsaret = String(hedef || '') + '.geri-donus';
   const kabuk = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; ' +
-    'hedef="$1"; yedek="$2"; shift 2; "$hedef" "$@" >/dev/null 2>&1 & y=$!; ' +
+    'hedef="$1"; yedek="$2"; isaret="$3"; shift 3; ' +
+    '"$hedef" "$@" >/dev/null 2>&1 & y=$!; ' +
     'sleep 10; if kill -0 "$y" 2>/dev/null; then exit 0; fi; ' +
     'if [ -n "$yedek" ] && [ -f "$yedek" ]; then ' +
-    'mv -f "$yedek" "$hedef" && exec "$hedef" "$@"; fi';
+    'mv -f "$yedek" "$hedef"; ' +
+    'if [ -n "$isaret" ]; then printf "%s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$isaret" 2>/dev/null; fi; ' +
+    'exec "$hedef" "$@"; fi';
   const c = require('node:child_process').spawn('/bin/sh',
-    ['-c', kabuk, 'sh', String(process.pid), hedef, String(yedek || '')].concat(ekArg || []),
+    ['-c', kabuk, 'sh', String(process.pid), hedef, String(yedek || ''), geriIsaret].concat(ekArg || []),
     { detached: true, stdio: 'ignore', env });
   c.unref();
   return true;
@@ -4829,6 +4836,27 @@ try {
     // v3.44: child-process-gone modül seviyesinde kayıtlı (aşağıda)
   } catch { }
 
+
+  // v3.112 — GERİ DÖNÜŞ BİLDİRİMİ: önceki açılışta yeni sürüm açılamayıp
+  // yedeğe dönüldüyse kullanıcıya SÖYLE (sessiz dönüş "güncelleme çalışmıyor"
+  // gizemine dönüşüyordu).
+  try {
+    const gd = process.env.APPIMAGE ? String(process.env.APPIMAGE) + '.geri-donus' : '';
+    if (gd && fs.existsSync(gd)) {
+      let zaman = '';
+      try { zaman = fs.readFileSync(gd, 'utf8').trim(); } catch { }
+      try { fs.unlinkSync(gd); } catch { }
+      gl('güncelleme: GERİ DÖNÜŞ — yeni sürüm açılamadı, önceki sürüme dönüldü' +
+        (zaman ? ' (' + zaman + ')' : ''));
+      setTimeout(() => {
+        try {
+          dialog_yerine_bildirim('Güncelleme geri alındı',
+            'Yeni sürüm açılamadığı için önceki sürüme dönüldü. Ayarlarınız ve ' +
+            'oturumunuz korundu. Sorun sürerse güncellemeyi yeniden deneyin.');
+        } catch { }
+      }, 2500);
+    }
+  } catch { }
 
   // v3.112 — eski çalışma zamanı sürümlerini süpür (açılış yolunu
   // yavaşlatmasın diye 20 sn sonra; KULLAN işareti yoksa hiçbir şey silinmez).

@@ -53,10 +53,12 @@ function kos(hedefIcerik, { yedekVar = true, ekArg = [] } = {}) {
   }
   // "eski süreç" ÖLÜ bir PID olmalı: canlı PID verirsek kabuk kill -0 ile
   // sonsuza kadar bekler (ölçüldü — test 300 sn timeout).
+  const isaret = hedef + '.geri-donus';
   const r = spawnSync('/bin/sh',
-    ['-c', KABUK, 'sh', '999999', hedef, yedekVar ? yedek : ''].concat(ekArg),
+    ['-c', KABUK, 'sh', '999999', hedef, yedekVar ? yedek : '', isaret].concat(ekArg),
     { encoding: 'utf8', timeout: 60000 });
-  return { klasor, hedef, yedek, iz, r, oku: () => { try { return fs.readFileSync(iz, 'utf8'); } catch { return ''; } } };
+  return { klasor, hedef, yedek, iz, isaret, r,
+    oku: () => { try { return fs.readFileSync(iz, 'utf8'); } catch { return ''; } } };
 }
 const SAGLIKLI = '#!/bin/sh\necho "YENI CALISTI $@" >> "__IZ__"\nsleep 12\n';
 const OLU = '#!/bin/sh\nexit 0\n';                              // hemen ölür (sağlıksız)
@@ -93,6 +95,22 @@ const CALISMAZ = 'bu bir ikili degil\n';                        // exec hatası
   kontrol('yedek yokken çökme sessiz (iz dosyası boş)', s.oku() === '');
   kontrol('yedek yokken hedef dokunulmadan kalır (ölü yeni sürüm)',
     fs.readFileSync(s.hedef, 'utf8') === OLU);
+}
+
+// --- 4b) Geri dönüş İŞARET BIRAKIR (kullanıcıya söylenebilsin) ---
+{
+  const s = kos(OLU);
+  kontrol('geri dönüşte işaret dosyası yazıldı', fs.existsSync(s.isaret));
+  kontrol('işaret zaman damgası taşır',
+    /^\d{4}-\d{2}-\d{2}T/.test((() => { try { return fs.readFileSync(s.isaret, 'utf8').trim(); } catch { return ''; } })()));
+}
+{
+  const s = kos(SAGLIKLI);
+  kontrol('sağlıklı yeni sürümde işaret YAZILMAZ (yanlış alarm yok)', !fs.existsSync(s.isaret));
+}
+{
+  const s = kos(OLU, { yedekVar: false });
+  kontrol('yedek yoksa işaret de yazılmaz (dönüş olmadı)', !fs.existsSync(s.isaret));
 }
 
 // --- 5) Ek argümanlar korunur (devir bayrakları) ---

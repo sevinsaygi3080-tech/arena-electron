@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-06T18:59:00.028Z",
+  "tarih": "2026-12-06T19:05:23.639Z",
   "yigin": [
     1,
     2,
@@ -50,16 +50,16 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 10825,
-      "md5": "4bdaea8f55a32df7e0568542e1a3c559"
+      "boyut": 12443,
+      "md5": "18245c06157e683e6495b5d6ae5aee64"
     },
     "app/main.js": {
       "boyut": 287311,
       "md5": "95febd79f0b462b6e3a96f902f341a85"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 399909,
-      "md5": "e413df7f065a56e2d33496fd7046c532"
+      "boyut": 401413,
+      "md5": "aa75628f763d615341f246609fefd087"
     },
     "derle-kapisi.sh": {
       "boyut": 2805,
@@ -154,8 +154,8 @@
       "md5": "18cd774c2751e8ab377612499336a386"
     },
     "testler/electron-devir-test.js": {
-      "boyut": 12362,
-      "md5": "5e8ec0e67d483987f4a2dcb1cbdf27e5"
+      "boyut": 13404,
+      "md5": "99ff90e535dacc129de1cd23026ad09f"
     },
     "testler/electron-sha-test.js": {
       "boyut": 4214,

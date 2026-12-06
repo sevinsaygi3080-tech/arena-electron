@@ -108,7 +108,28 @@ pencerede açar, hız doluyken de aynı davranış, yeni pencere `alt_pencereler
 eklendi ve kapanınca setten çıkarıldı. Diskriminatiflik: kota eşiğini bozunca 3
 rapor, hız- sınır korumasını kaldırınca 3 rapor.
 
-**11. Çekirdek modülerleşti (saf dilim)** — `main.js` içindeki **çift kopyalar**
+**11. Derleme/çalıştırma sağlamlığı (yeni)** — ölçüldü:
+* **Docker katman önbelleği:** `ENV KAYNAK_ID=$KAYNAK_ID` pahalı katmanların
+  (apt/Electron/appimagetool) ÖNCESİNDE duruyordu; kaynak değişikliği her
+  koşuda tam yeniden derlemeye yol açıyordu. Arg/ENV now EN ALTTA (COPY/node
+  katmanlarının ardında): apt/Electron/appimagetool önbellekten, derleme
+  145 sn → ~15 sn.
+* **AppRun ELECTRON_RUN_AS_NODE sızıntısı:** harness/CI ortamları dışarıdan
+  bu bayrağı taşıyordu; ikili NODE moduna düşer (`--version` Node sürümünü
+  basar, `--ozone-platform` "bad option"). Uygulamanın tek işi Electron
+  GUI'dir; bayrak AppRun GİRİŞİNDE temizlenir (main.js doğrulamasıyla
+  aynı kural). Ölçüm: sızıntı ortamda `--surum` hata verdi; düzeltme sonrası
+  3.113.0 doğru basıldı.
+* **AppRun KULLAN doğrulaması sıkılaştı:** ikili `--version` çıkış 0 verince
+  "çalışıyor" sayılıyordu — Node düşmüş ikiliyi de kabul ediyordu, bozuk
+  işaret paket Electron'ı geçersiz kılabiliyordu. Artık ikilinin raporladığı
+  sürüm dizesinin işarete uyuşması ZORUNLU (main.js ile aynı kural); uymazsa
+  paket Electron'ına düşülür ve kullanıcı uyarı alır.
+Ölçüm: `electron-devir-test` 33 → **37** (unset temizliği, sürüm dizesinden
+okuma, işaretle uyuşma, uyuşmadığında fallback); diskriminatiflik: unset'i
+kaldırınca 1 kırmızı, sürüm kolunu bozunca 1 kırmızı.
+
+**12. Çekirdek modülerleşti (saf dilim)** — `main.js` içindeki **çift kopyalar**
 paketlenen tek kaynağa taşındı: `app/surum.js` (semver + manifest + güncelleme
 kararı), `app/blake2b.js`, `app/guncelleme-cekirdek.js` (minisign doğrulama).
 `guncelleme/cekirdek.js` ve `guncelleme/blake2b.js` artık ince re-export'tur —
@@ -121,6 +142,7 @@ eksik modülde derleme **açık hatayla** durur.
 |------|-------|----------|
 | `testler/pencere-kotasi-test.js` | **yeni (16)** | kota doluysa yeni pencere YOK, mevcut pencerede açılıyor, hız sınırı çürümesi, yıkık sayılmaz |
 | `testler/yanitsiz-pencere-test.js` | **yeni (22)** | donma bildirimi, 30 sn sonra tek kurtarma, zamanında yanıtta iptal, mükerrer olay, bütçe tükenmesi (en çok 3), kapanan pencereye yenileme yok, bozuk nesne çökertmez |
+| `testler/electron-devir-test.js` | 33 → **37** | AppRun: ELECTRON_RUN_AS_NODE temizliği, KULLAN sürüm doğrulaması, fallback kolları |
 | `testler/kaynak-yardimci.js` | **yeni (yardımcı)** | paketlenen TÜM JS kaynaklarını (main + modüller) tek listede sunar; işlev/sabit ayıklama dosya kapsamlı (`v`, `G` gibi kısa adlar çakışmaz) |
 | `testler/disk-politika-test.js` | **yeni (42)** | politika tek kaynak mı (sabitler ondan türetiliyor mu), `diski_tart` iç içe toplama/symlink döngüsü, kota altı silmez, kota aşımı önbelleği boşaltır **oturum verisini korur**, rapor kalemleri, boş kökte çökmez |
 | `testler/eksik-tanim-test.js` | 6/6 | destructured `require(...)` bağlaması tanımlı sembol sayılır + disk ve yanıtsız-pencere işlevleri zorunlu listede |

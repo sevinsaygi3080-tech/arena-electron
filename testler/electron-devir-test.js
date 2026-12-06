@@ -193,6 +193,19 @@ function sahteOrtam(env, spawnKayit) {
     kk("AppRun --version başarısızsa paket Electron'una geri düşer",
       (() => { const i = ar.indexOf('KULLAN_ADAY" --version');
         return i >= 0 && !new RegExp('ELECTRON="\\$KULLAN_ADAY"[\\s\\S]{0,200}fi[\\s\\S]{0,50}ELECTRON="\\$KULLAN_ADAY"').test(ar); })());
+    // v3.113 — ELECTRON_RUN_AS_NODE sızıntısı: --version çıkış 0 ile yanıtlar ama
+    // Node davranışıdır ("v20.x" + ozone 'bad option'). AppRun bayrağı girişinde
+    // temizlemeli; main.js --version doğrulamasında da temizliyor.
+    kk('AppRun ELECTRON_RUN_AS_NODE bayrağını girişinde temizler',
+      /^unset ELECTRON_RUN_AS_NODE/m.test(ar));
+    // v3.113 — ikili --version çıkış 0 verince bile sürüm dizesinin işaretle
+    // uyuşması zorunlu; paket Electron'ına düştükten sonra tek doğrulama yoludur.
+    kk('AppRun sürüm dizesini "$KULLAN_ADAY" --version çıktısından okur',
+      ar.includes('KULLAN_ACIK_SURUM=$("$KULLAN_ADAY" --version'));
+    kk('AppRun surum dizesi işaretle uyuşmasını zorunlu kılar (case + vKULLAN_SURUM)',
+      ar.includes('case "$KULLAN_ACIK_SURUM" in') && ar.includes('*"v$KULLAN_SURUM"*)'));
+    kk('AppRun sürümü uyuşmazsa uyarı verir ve paket Electron kalır',
+      ar.includes('doğrulanamadı') && ar.includes('paket Electron kullanılıyor'));
   }
 }
 

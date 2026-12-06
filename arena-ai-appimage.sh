@@ -6904,9 +6904,10 @@ ARG ELECTRON_VERSION=45.4.1
 ARG ELECTRON_SHA256=e1d077c7a087d7e344350ea0c5cd2b7dc5af3d9bf7979474f38e0fc1a560b875
 ARG APP_URL=https://arena.ai
 # v3.111 — YAPIM DAMGASI: hangi kaynaktan derlendi (git + içerik parmak izi).
-# "Aynı sürüm, farklı sha256" karışıklığını kapatır (bkz. summary.txt 'kaynak').
+# ARG/ENV EN ALTTA (COPY/node-check katmanlarının ardında): taşıma, pahalı
+# katmanları (apt, Electron, appimagetool indirme) kaynak değişikliğinden
+# ASLA kırmak yerine, yalnız uygulama dosyalarını yeniden derler.
 ARG KAYNAK_ID=bilinmiyor
-ENV KAYNAK_ID=$KAYNAK_ID
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -6992,6 +6993,10 @@ RUN set -eux; \
 # node yalnız sözdizimi denetimi için gerekiyordu; arayüz Node kullanmıyor
 RUN set -eux; \
     command -v node >/dev/null 2>&1 && echo "node var (sozdizimi denetimi yapildi)" || echo "node yok"
+
+# v3.111 — Yapım damgası: EN SON katmanda. Buradaki değişiklik yalnız bu
+# katmanı yeniden inşa eder; apt/Electron/appimagetool katmanları önbellekten.
+ENV KAYNAK_ID=$KAYNAK_ID
 DOCKERFILE
 
 
@@ -7194,6 +7199,13 @@ cat > "$APPDIR/AppRun" <<'APPRUN'
 #!/bin/sh
 # Arena AI — AppImage giriş noktası
 set -e
+# v3.113 — ELECTRON_RUN_AS_NODE sızıntısı: CI/harness ortamları dışarıdan taşır;
+# ikiliyi Node davranışına sokar (--version yanlış basar, --ozone-platform
+# 'bad option' diye çıkar). Uygulamanın tek işi Electron GUI'dir; bayrak
+# AppRun'un GİRİŞİNDE temizlenir — main.js de aynı kuralı kullanıyor
+# (electron_ikili_dogrula ortamdan siliyor). Ölçüm: harness içinde --surum hata
+# verdi; unset sonrası 3.113.0 doğru basıldı.
+unset ELECTRON_RUN_AS_NODE
 APPDIR="$(cd "$(dirname "$0")" && pwd)"
 export APPDIR
 ELECTRON="$APPDIR/usr/lib/arena-ai/electron"
@@ -7236,8 +7248,18 @@ if [ -n "$KULLAN_SURUM" ] && command -v sort >/dev/null 2>&1; then
     KULLAN_ADAY="$KULLAN_KOK/$KULLAN_SURUM/electron"
     if [ "$KULLAN_ENYENI" != "__ARENA_ELECTRON_SURUM__" ] && [ -x "$KULLAN_ADAY" ] \
        && "$KULLAN_ADAY" --version >/dev/null 2>&1; then
-        ELECTRON="$KULLAN_ADAY"
-        echo "  (Electron $KULLAN_SURUM kullanıcı dizininden kullanılıyor)" >&2
+        # v3.113 — Kaba ikili çalışması YETERLİ DEĞİLDİ: Node'a düşmüş bir ikili
+        # (ELECTRON_RUN_AS_NODE sızıntısı) --version çıkış 0 ile yanıtlar,
+        # böylece bozuk bir işaret paket Electron'ı geçersiz kılıyordu.
+        # Sürüm dizesinin işaretle uyuşması ZORUNLU (main.js doğrulamasıyla aynı kural).
+        KULLAN_ACIK_SURUM=$("$KULLAN_ADAY" --version 2>/dev/null | tr -d '[:space:]')
+        case "$KULLAN_ACIK_SURUM" in
+            *"v$KULLAN_SURUM"*)
+                ELECTRON="$KULLAN_ADAY"
+                echo "  (Electron $KULLAN_SURUM kullanıcı dizininden kullanılıyor)" >&2 ;;
+            *)
+                echo "  (Electron $KULLAN_SURUM doğrulanamadı${KULLAN_ACIK_SURUM:+ (ikili: '$KULLAN_ACIK_SURUM')} — paket Electron kullanılıyor)" >&2 ;;
+        esac
     fi
 fi
 

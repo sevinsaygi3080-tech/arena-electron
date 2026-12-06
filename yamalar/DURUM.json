@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-06T19:05:23.639Z",
+  "tarih": "2026-12-06T19:14:41.440Z",
   "yigin": [
     1,
     2,
@@ -38,8 +38,8 @@
       "md5": "e20a999cc589c7c3d323b137f065740c"
     },
     ".github/workflows/derle.yml": {
-      "boyut": 791,
-      "md5": "49c45341c6a6346ec30fcefc2e7b5304"
+      "boyut": 1106,
+      "md5": "ee8db494e81e6c0a247398d53ad5aed1"
     },
     ".github/workflows/electron-surum.yml": {
       "boyut": 310,
@@ -62,8 +62,8 @@
       "md5": "aa75628f763d615341f246609fefd087"
     },
     "derle-kapisi.sh": {
-      "boyut": 2805,
-      "md5": "0a5ab7f2c5f9ca13b867289ff556e3cd"
+      "boyut": 5351,
+      "md5": "ac813b58cf35625cb745d5f7b0fb1fa6"
     },
     "guncelleme-imzala.sh": {
       "boyut": 6575,

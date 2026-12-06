@@ -6,8 +6,13 @@
 #  ölçer. NEDEN: v3.86'dan beri xvfb UI testi kapalı; derleme 109 MB'lık bir
 #  dosya üretip 'başarılı' diyor ama uygulamanın açıldığını kimse sınamıyor.
 #
-#  Kullanım: ./derle-kapisi.sh [--atla-derleme]
-#  Çıkış   : 0 = AppImage üretildi ve açıldı; ≠0 = kapı kapandı
+#  Kullanım:
+#    ./derle-kapisi.sh                 derle + AppImage UI selftest
+#    ./derle-kapisi.sh --atla-derleme  yalnız mevcut AppImage'ı test et
+#    ./derle-kapisi.sh --denetle       kaynak eşitliği + .rej (hızlı)
+#    ./derle-kapisi.sh --on-kontrol    yayın/derleme öncesi hızlı kapı (Docker yok)
+#    ./derle-kapisi.sh --smoke-liste   temiz makine/AppImage elle duman listesi
+#  Çıkış   : 0 = geçti; ≠0 = kapı kapandı
 # =============================================================================
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
@@ -18,6 +23,35 @@ hata()  { printf '\033[31m[HATA]\033[0m %s\n' "$*" >&2; }
 
 APPIMAGE="output/ArenaAI-x86_64.AppImage"
 ZAMAN_ASIMI="${ZAMAN_ASIMI:-180}"
+
+_on_kontrol_adimi() {
+    local ad="$1"; shift
+    bilgi "$ad"
+    if "$@"; then
+        printf '\033[32m  OK\033[0m %s\n' "$ad"
+    else
+        hata "ön kontrol başarısız: $ad"
+        exit 1
+    fi
+}
+
+# --smoke-liste: temiz makine / yayımlanmış AppImage için elle duman kontrolü.
+if [ "${1:-}" = "--smoke-liste" ]; then
+    cat <<'LISTE'
+TEMİZ MAKİNE / AppImage DUMAN LİSTESİ
+  [ ] sha256sum -c SHA256SUMS.txt
+  [ ] chmod +x ArenaAI-x86_64.AppImage && ./ArenaAI-x86_64.AppImage --surum
+  [ ] xvfb-run -a ./ArenaAI-x86_64.AppImage --no-sandbox --selftest
+  [ ] ./ArenaAI-x86_64.AppImage --tani   (tray/ortam tanısı; GUI gerekir)
+  [ ] İlk açılış: pencere açılıyor, tray görünüyor (GNOME: AppIndicator)
+  [ ] Giriş/kapat/aç: oturum korunuyor
+  [ ] Yardım > Destek bilgilerini kopyala / Güncellemeleri denetle
+  [ ] Çıkış sonrası süreç kalmıyor (pgrep -af arena-ai)
+  [ ] Wayland gerekiyorsa: ARENA_WAYLAND=1 ...  |  GPU sorunu: varsayılan zaten kapalı
+  Not: FUSE yoksa AppImage mount öncesi başarısız olur; libfuse2/AppImage runtime kurulu olmalı.
+LISTE
+    exit 0
+fi
 
 # --denetle: yalnız kaynak eşitliği/.rej denetimini koş ve çık (derleme yapma).
 if [ "${1:-}" = "--denetle" ]; then
@@ -30,6 +64,22 @@ if [ "${1:-}" = "--denetle" ]; then
         hata ".rej dosyaları var: $(ls *.rej) — kısmi uygulanmış yama"; exit 1; fi
     yesillik(){ printf '\033[32m%s\033[0m\n' "$*"; }
     yesillik "KAPI DENETİMİ GEÇTİ — ağaç derlemeye hazır"
+    exit 0
+fi
+
+# --on-kontrol: yayın/derleme öncesi hızlı güvenlik kapısı (Docker yok).
+# Sürüm kilidi + kaynak eşitliği + ön-kapı + yerel yayın doğrulaması.
+if [ "${1:-}" = "--on-kontrol" ]; then
+    bilgi "yayın ön kontrolü — Docker/AppImage derlemesi YOK"
+    _on_kontrol_adimi "kabuk sözdizimi" bash -n arena-ai-appimage.sh guncelleme-yayinla.sh yayinla.sh derle-kapisi.sh testler/hepsi.sh testler/bozma-test.sh
+    _on_kontrol_adimi "kaynak eşitliği" node testler/kaynak-test.js
+    _on_kontrol_adimi "sürüm kilidi" node testler/surum-test.js
+    _on_kontrol_adimi "ön-kapı (sızıntı/sürüklenme)" node testler/on-kapi-test.js
+    _on_kontrol_adimi "yerel yayın + temiz depo doğrulaması" bash testler/yerel-yayin-test.sh
+    _on_kontrol_adimi "yama imzası" node yamalar/uygula.js --dogrula
+    if ! ls *.rej >/dev/null 2>&1; then bilgi ".rej yok (kısmi uygulama izi yok)"; else
+        hata ".rej dosyaları var: $(ls *.rej) — kısmi uygulanmış yama"; exit 1; fi
+    printf '\033[32mÖN KONTROL GEÇTİ\033[0m — yayın/derleme öncesi hızlı kapı temiz\n'
     exit 0
 fi
 

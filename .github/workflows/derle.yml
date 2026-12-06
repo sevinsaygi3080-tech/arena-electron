@@ -7,6 +7,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -14,6 +15,12 @@ jobs:
           node-version: '22'
       # Testler Docker/Electron gerektirmez; hepsi.sh ölçüm yapmayan
       # durumları (dosya yok, SONUÇ yok) BAŞARISIZ sayar.
+      - name: Kabuk sözdizimi (bash -n)
+        run: |
+          bash -n arena-ai-appimage.sh guncelleme-yayinla.sh yayinla.sh derle-kapisi.sh
+          bash -n testler/hepsi.sh testler/bozma-test.sh
+      - name: Ön kontrol (derle kapısı)
+        run: bash derle-kapisi.sh --on-kontrol
       - name: Test paketi
         run: ./testler/hepsi.sh
 

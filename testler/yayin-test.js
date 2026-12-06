@@ -106,7 +106,24 @@ kontrol("--taban yoksa YEREL DEPO kipinde çalışır (hata yok, delta yok)",
   (adressiz.stderr || "").trim().split("\n").slice(-2).join(" "));
 
 // zsyncmake yoksa da durmalı: onsuz delta üretilemez
-const zsyncsizOrtam = Object.assign({}, process.env, { PATH: "/usr/bin:/bin" });
+// v3.113 — CI'DA zsyncmake KURULU OLABİLİR (GitHub runner imajında var).
+// ÖLÇÜLEN KIRILMA: test PATH'i "/usr/bin:/bin" yapıp zsyncmake'in "yok"
+// olduğunu varsayıyordu; kurulu olduğu ortamda yayın zinciri ilerledi ve
+// test 8/9 ile düştü ("zsyncmake yoksa durur" ✘).
+// DÜZELTME: zsyncmake'in ERİŞİLEMEZ olduğu kısa bir PATH kurulur: /usr/bin
+// ve /bin'deki TÜM ikililer symlink edilir, zsyncmake DIŞARIDA bırakılır.
+// Ölçüm ortamdan bağımsız olur.
+const zsyncsizYol = path.join(sahteBin, "zsyncsiz-yol");
+fs.mkdirSync(zsyncsizYol, { recursive: true });
+for (const d of ["/usr/bin", "/bin"]) {
+  let adlar = [];
+  try { adlar = fs.readdirSync(d); } catch { continue; }
+  for (const f of adlar) {
+    if (f === "zsyncmake") continue;          // BİLEREK DIŞARIDA
+    try { fs.symlinkSync(path.join(d, f), path.join(zsyncsizYol, f)); } catch { }
+  }
+}
+const zsyncsizOrtam = Object.assign({}, process.env, { PATH: zsyncsizYol });
 const zsyncsiz = kos(["9.9.9", "--electron", "45.5.0", "--var-olan", appimage,
   "--taban", "https://ornek.test/a/", "--cikti", path.join(gecici, "yayin3")], zsyncsizOrtam);
 kontrol("zsyncmake yoksa durur", zsyncsiz.status !== 0 && /zsyncmake/.test(zsyncsiz.stderr));

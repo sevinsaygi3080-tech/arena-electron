@@ -152,7 +152,19 @@ koşu incelendi (log indirildi, adım adım):
   koşar ("YEREL DEPO YAYINI DOĞRU"); `--on-kontrol --yayin-kontrol` birlikte
   "TAM KAPI GEÇTİ" verir.
 
-**13. Çekirdek modülerleşti (saf dilim)** — `main.js` içindeki **çift kopyalar**
+**13. İki CI-özel test kırılması düzeltildi (ölçüldü)** — CI'da test paketi
+ilk kez gerçekten koşunca iki ortam-bağımlı kırılma göründü:
+* **`output/build/paketle.sh` CI'da yok** (derleme çıktısı, gitignored) →
+  `ui-test-koruma-test` "No such file or directory" ile 8/10'a düşüyordu.
+  Artık: dosya varsa birebir eşitlik (asıl ölçüm); yoksa **üretici kaynak**
+  denetlenir (betik heredoc'u tam olarak `$BUILD_CTX/paketle.sh` yoluna
+  yazıyor mu + heredoc sözdizimi) — "henüz derlenmemiş" sessiz geçiş değil.
+* **CI runner'da `zsyncmake` kurulu** → "zsyncmake yoksa durur" testi yanlış
+  varsayıyordu (8/9). Artık zsyncmake'in **erişilemez** olduğu kısa bir PATH
+  kurulur (/usr/bin + /bin ikilileri symlink edilir, zsyncmake dışarıda) →
+  ölçüm ortamdan bağımsız.
+
+**14. Çekirdek modülerleşti (saf dilim)** — `main.js` içindeki **çift kopyalar**
 paketlenen tek kaynağa taşındı: `app/surum.js` (semver + manifest + güncelleme
 kararı), `app/blake2b.js`, `app/guncelleme-cekirdek.js` (minisign doğrulama).
 `guncelleme/cekirdek.js` ve `guncelleme/blake2b.js` artık ince re-export'tur —

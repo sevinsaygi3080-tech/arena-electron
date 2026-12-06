@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-06T20:09:48.689Z",
+  "tarih": "2026-12-06T20:28:08.727Z",
   "yigin": [
     1,
     2,
@@ -50,8 +50,8 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 14055,
-      "md5": "279789c4675194c3cc817b6f24bdb5ea"
+      "boyut": 14888,
+      "md5": "6080ecb1b988015893a3e12c260f85f3"
     },
     "app/main.js": {
       "boyut": 287311,
@@ -194,8 +194,8 @@
       "md5": "84bd01e44ec423c6fd6da90abd3f2f8a"
     },
     "testler/yayin-test.js": {
-      "boyut": 5511,
-      "md5": "ad05896c882263eb870ffca6d9ae948f"
+      "boyut": 6401,
+      "md5": "37008cd3761abb844e92845a765fe673"
     },
     "testler/yerel-yayin-test.sh": {
       "boyut": 5937,

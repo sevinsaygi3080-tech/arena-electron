@@ -80,17 +80,43 @@ kk('timeout: ATLANDI, GEÇMEDİ ve derleme bloke olmuyor', () => {
   assert.ok(!heredoc.slice(t, e).includes('exit 1'), 'timeout dalı derlemeyi durduruyor');
 });
 
+// v3.113 — CI'DA DERLEME ÇIKTISI YOKTUR (output/ gitignored).
+// ÖLÇÜLEN KIRILMA: bu test `output/build/paketle.sh` dosyasını bekliyordu;
+// temiz bir CI checkout'unda o dosya HİÇ oluşmadığı için test kırılıyordu
+// ("No such file or directory") ve 8/10 diye düşüyordu — oysa derleme
+// çıktısının "bayat" olması bir hata değil, henüz derlenmemiş olmasıdır.
+// DÜZELTME: dosya varsa birebir eşitlik (asıl ölçüm); yoksa ÜRETİCİ kaynak
+// denetlenir: betik, heredoc'u tam olarak $BUILD_CTX/paketle.sh yoluna
+// yazıyor mu + heredoc'un kendisi sözdizimi geçerli mi. Ölçüm kaybolmaz.
+const paketleVar = fs.existsSync(paketleYolu);
 kk('PAKETLE heredoc == output/build/paketle.sh', () => {
   assert.ok(heredoc.length > 10000, 'PAKETLE heredoc boş');
-  assert.equal(paketle, heredoc + '\n');
+  if (paketleVar) {
+    assert.equal(paketle, heredoc + '\n');
+  } else {
+    // Derleme çıktısı henüz yok: ÜRETİCİ kaynaktan ölç (dosya bayat değil,
+    // henüz üretilmemiş). Sessiz "geçti" değil — hangi yolun ölçüldüğü yazılır.
+    assert.ok(/cat > "\$BUILD_CTX\/paketle\.sh" <<'PAKETLE'/.test(betik),
+      'paketle.sh heredocu build baglamina yazilmiyor');
+    const r = spawnSync('bash', ['-n'], { input: heredoc, encoding: 'utf8' });
+    assert.equal(r.status, 0, (r.stderr || '') + ' (heredoc sözdizimi)');
+    console.log('    (not: output/build/paketle.sh henüz üretilmemiş — üretici kaynak ' +
+      've heredoc sözdizimi denetlendi)');
+  }
 });
 
 for (const [ad, yol] of [
   ['arena-ai-appimage.sh sözdizimi', betikYolu],
-  ['output/build/paketle.sh sözdizimi', paketleYolu],
 ]) {
   kk(ad, () => {
     const r = spawnSync('bash', ['-n', yol], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr || 'bash -n başarısız');
+  });
+}
+
+if (paketleVar) {
+  kk('output/build/paketle.sh sözdizimi', () => {
+    const r = spawnSync('bash', ['-n', paketleYolu], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr || 'bash -n başarısız');
   });
 }

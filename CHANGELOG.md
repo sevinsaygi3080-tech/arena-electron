@@ -129,7 +129,30 @@ rapor, hız- sınır korumasını kaldırınca 3 rapor.
 okuma, işaretle uyuşma, uyuşmadığında fallback); diskriminatiflik: unset'i
 kaldırınca 1 kırmızı, sürüm kolunu bozunca 1 kırmızı.
 
-**12. Çekirdek modülerleşti (saf dilim)** — `main.js` içindeki **çift kopyalar**
+**12. CI kırılmaları düzeltildi (ölçüldü)** — GitHub Actions'taki iki kırmızı
+koşu incelendi (log indirildi, adım adım):
+* **"Permission denied" (çıkış 126):** `./testler/hepsi.sh` çalıştırılabilir
+  değildi (git ağacında 100644) → test paketi HİÇ çalışmadan CI düşüyordu
+  (2026-12-04 koşusu). `testler/hepsi.sh`, `derle-kapisi.sh`, `yayinla.sh`,
+  `testler/bozma-test.sh` artık 100755; CI ayrıca `bash testler/hepsi.sh`
+  çağırıyor (exec bit taşınsa bile çalışır).
+* **"Gizli anahtar yok" (3/15 geçti):** eklenen `--on-kontrol` adımı imzalama
+  ölçümünü de içeriyordu; anahtar tasarım gereği offline ve repoda YOK → CI'da
+  imkânsız. Kapı ayrıldı: `--on-kontrol` SIR GEREKTİRMEZ (CI'ya uygun),
+  `--yayin-kontrol` imzalama + depo doğrulaması (yayın öncesi elle).
+  `testler/yerel-yayin-test.sh` anahtar yoksa **ATLANDI** der (görünür atlama,
+  hepsi.sh atlananları sayar) — sessiz yeşil yok.
+* **Anahtar çözümleme tutarsızlığı (gerçek üretim hatası):**
+  `guncelleme-yayinla.sh` anahtarı yalnız offline yolda arıyor, repo yedeğini
+  kullanmıyor ve eksik yolu imzalayıcıya DIŞARI aktarıyordu; imzalayıcının
+  kendi çözümlemesiyle (GIZLI_ANAHTAR → XDG offline → repo yolu) uyuşmuyordu.
+  Artık İKİ betik aynı sırayı kullanır. Ölçüm: CI benzeri ortamda (offline
+  anahtar yok) `yayin-test` 1/9 → **9/9**.
+* **Yerel ölçüm korundu:** anahtar VARSA `yerel-yayin-test.sh` tam olarak
+  koşar ("YEREL DEPO YAYINI DOĞRU"); `--on-kontrol --yayin-kontrol` birlikte
+  "TAM KAPI GEÇTİ" verir.
+
+**13. Çekirdek modülerleşti (saf dilim)** — `main.js` içindeki **çift kopyalar**
 paketlenen tek kaynağa taşındı: `app/surum.js` (semver + manifest + güncelleme
 kararı), `app/blake2b.js`, `app/guncelleme-cekirdek.js` (minisign doğrulama).
 `guncelleme/cekirdek.js` ve `guncelleme/blake2b.js` artık ince re-export'tur —

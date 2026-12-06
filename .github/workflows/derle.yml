@@ -22,7 +22,10 @@ jobs:
       - name: Ön kontrol (derle kapısı)
         run: bash derle-kapisi.sh --on-kontrol
       - name: Test paketi
-        run: ./testler/hepsi.sh
+        # 'bash' ile çağrılır: yürütme biti (exec bit) checkout'a taşınmayabilir
+        # ve "Permission denied" (çıkış 126) CI'yı sessizce kırıyordu
+        # (ölçüm: 2026-12-04 koşusu, "./testler/hepsi.sh: Permission denied").
+        run: bash testler/hepsi.sh
 
   derle:
     # Yalnız etiketli sürümlerde: Docker imajı + AppImage.

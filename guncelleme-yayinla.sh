@@ -66,8 +66,21 @@ if [ -n "$TABAN" ]; then
         hata "zsyncmake kurulu değil (uzak delta için gerekli): apt install zsync"
         hata "yerel depo yeterliyse --taban VERMEYİN, --depo kullanın"
         exit 1; }
+    # v3.113 — ANAHTAR ÇÖZÜMLEME TUTARSIZLIĞI DÜZELTİLDİ.
+    # ÖLÇÜLEN KIRILMA: yayın betiği anahtarı YALNIZ offline yolda arıyordu ve
+    # bulamayınca "repo içindeki anahtar" yedeğini KULLANMIYORDU; sonra bu
+    # eksik yolu imzalayıcıya DIŞARIYA aktarıyordu. Sonuç: guncelleme-imzala.sh
+    # "gizli anahtar yok" ile duruyordu — oysa imzalayıcının kendi çözümlemesi
+    # (GIZLI_ANAHTAR -> XDG offline -> repo yolu) çalışıyordu. CI'da (offline
+    # anahtar yok, repo yolu testte sahte) yayın zinciri kırılıyordu.
+    # Artık İKİ betik AYNI sırayı kullanır: GIZLI_ANAHTAR -> XDG offline ->
+    # repo yolu (uyarıyla). Uyarı sesi susmaz, sadece yol değişir.
     GIZLI_ANAHTAR="${GIZLI_ANAHTAR:-${XDG_DATA_HOME:-$HOME/.local/share}/arena-ai/anahtar/arena-ai.key}"
-    [ -f "$GIZLI_ANAHTAR" ] || [ -f anahtarlar/arena-ai.key ] || { hata "gizli anahtar yok (GIZLI_ANAHTAR=... verin ya da offline: ~/.local/share/arena-ai/anahtar/arena-ai.key)"; export GIZLI_ANAHTAR; exit 1; }
+    if [ ! -f "$GIZLI_ANAHTAR" ] && [ -f "anahtarlar/arena-ai.key" ]; then
+        GIZLI_ANAHTAR="anahtarlar/arena-ai.key"
+        bilgi "UYARI: gizli anahtar repo içinde ($GIZLI_ANAHTAR) — offline konuma taşıyın"
+    fi
+    [ -f "$GIZLI_ANAHTAR" ] || { hata "gizli anahtar yok (GIZLI_ANAHTAR=... verin ya da offline: ~/.local/share/arena-ai/anahtar/arena-ai.key)"; export GIZLI_ANAHTAR; exit 1; }
     export GIZLI_ANAHTAR
 else
     bilgi "kip: YEREL DEPO (delta yok, uzak repo gerekmez)"

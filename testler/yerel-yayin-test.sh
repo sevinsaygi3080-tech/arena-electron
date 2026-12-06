@@ -13,6 +13,23 @@ cd "$(dirname "$0")/.." || exit 1
 toplam=0; hata=0
 olc() { toplam=$((toplam+1)); if [ "${2:-0}" = "1" ]; then printf '  ✔ %s\n' "$1"; else printf '  ✘ %s\n' "$1"; hata=$((hata+1)); fi; }
 
+# ---------------------------------------------------------------------------
+# v3.113 — CI'DA GİZLİ ANAHTAR YOKTUR (tasarım: anahtar OFFLINE, repo dışı).
+# ÖLÇÜLEN KIRILMA: GitHub Actions'ta bu test imzalama adımında
+# "Gizli anahtar yok" ile ÇÖKTÜ ve tüm CI koşusu kırmızıydı (log:
+# "imzalama minisign olmadan geçti ✘ ... 3/15 geçti").
+# Doğrusu ölçümü SİLMEK değil, GÖRÜNÜR biçimde atlamak: anahtar yoksa
+# ATLANDI yazılır (hepsi.sh atlananları SAYAR) — sessiz yeşil yok.
+# Anahtar VARSA test tam olarak eskisi gibi koşar (bozuksa kırmızı).
+GIZLI_ANAHTAR_YOLU="${GIZLI_ANAHTAR:-${XDG_DATA_HOME:-$HOME/.local/share}/arena-ai/anahtar/arena-ai.key}"
+if [ ! -f "$GIZLI_ANAHTAR_YOLU" ] && [ ! -f "anahtarlar/arena-ai.key" ]; then
+    echo "ATLANDI — gizli imzalama anahtarı yok (CI'da kasıtlı: anahtar offline, repo dışı)."
+    echo "  beklenen yol: $GIZLI_ANAHTAR_YOLU"
+    echo "  bu ölçüm imzalama + depo doğrulamasını kapsar; yayın öncesi ÇALIŞTIRMAK ZORUNLU."
+    echo "SONUÇ: YEREL DEPO YAYINI ATLANDI (gizli anahtar yok)"
+    exit 0
+fi
+
 G=$(mktemp -d /tmp/arena-yerel-yayin-XXXXXX) || exit 1
 temizle() { rm -rf "$G"; }
 trap temizle EXIT

@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-06T19:14:41.440Z",
+  "tarih": "2026-12-06T20:09:48.689Z",
   "yigin": [
     1,
     2,
@@ -38,8 +38,8 @@
       "md5": "e20a999cc589c7c3d323b137f065740c"
     },
     ".github/workflows/derle.yml": {
-      "boyut": 1106,
-      "md5": "ee8db494e81e6c0a247398d53ad5aed1"
+      "boyut": 1358,
+      "md5": "c87155e9351f2c8a6f8a23830b8b08fd"
     },
     ".github/workflows/electron-surum.yml": {
       "boyut": 310,
@@ -50,8 +50,8 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 12443,
-      "md5": "18245c06157e683e6495b5d6ae5aee64"
+      "boyut": 14055,
+      "md5": "279789c4675194c3cc817b6f24bdb5ea"
     },
     "app/main.js": {
       "boyut": 287311,
@@ -62,16 +62,16 @@
       "md5": "aa75628f763d615341f246609fefd087"
     },
     "derle-kapisi.sh": {
-      "boyut": 5351,
-      "md5": "ac813b58cf35625cb745d5f7b0fb1fa6"
+      "boyut": 6740,
+      "md5": "7b0696dedf6612fe063666a56c0b37ef"
     },
     "guncelleme-imzala.sh": {
       "boyut": 6575,
       "md5": "ec55fb36d16e3626c608a4c85f8fd46c"
     },
     "guncelleme-yayinla.sh": {
-      "boyut": 5556,
-      "md5": "0e055547beb2cf6d7ebeaa20f544fd90"
+      "boyut": 6460,
+      "md5": "146f44d3ceb5b4cafa7590c1e60c28bb"
     },
     "guncelleme/blake2b.js": {
       "boyut": 97,
@@ -198,8 +198,8 @@
       "md5": "ad05896c882263eb870ffca6d9ae948f"
     },
     "testler/yerel-yayin-test.sh": {
-      "boyut": 4828,
-      "md5": "ebf145f223da8ef32def18c0720a9406"
+      "boyut": 5937,
+      "md5": "3121f9099fa6daa424932702a6aea0c4"
     },
     "yamalar/OKUBENI.md": {
       "boyut": 19820,

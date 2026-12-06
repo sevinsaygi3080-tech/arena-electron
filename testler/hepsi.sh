@@ -115,6 +115,7 @@ kos_node eski-surum testler/electron-eski-surum-test.js
 kos_node disk-politika testler/disk-politika-test.js
 kos_node yanitsiz-pencere testler/yanitsiz-pencere-test.js
 kos_node pencere-kotasi testler/pencere-kotasi-test.js
+kos_node canary testler/canary-test.js
 kos_node electron-sha testler/electron-sha-test.js
 kos_node electron-devir testler/electron-devir-test.js
 

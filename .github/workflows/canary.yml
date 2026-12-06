@@ -13,5 +13,34 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # v3.113 — ÜÇÜNCÜ DURUM: "ölçülemedi".
+      # ÖLÇÜLEN KIRILMA: runner IP'si arena.ai'den 403 + "just a moment"
+      # (Cloudflare bot duvarı) alıyor ve kanarya bunu "kanarya sustu
+      # (UYUMSUZ)" diye bildiriyordu — site çalışırken yanlış uyumluluk
+      # sinyali. Artık kanarya üç durum bildiriyor:
+      #   uyumlu (0) | uyumsuz (1, GERÇEK sinyal) | ölçülemedi (78)
+      # "Ölçülemedi" kırmızı değildir (site bozulduğu söylenemez) ama
+      # GÖRÜNÜR: ::warning:: + adım özeti. continue-on-error sayesinde
+      # yalnız GERÇEK uyumsuzluk iş akışını kırar.
       - name: arena.ai uyumluluğunu ölç
+        id: kanarya
+        continue-on-error: true
         run: node testler/canary.js
+      - name: Kanarya sonucunu değerlendir
+        if: always()
+        run: |
+          DURUM="${{ steps.kanarya.outputs.durum }}"
+          echo "kanarya durumu: ${DURUM:-bilinmiyor} (adım sonucu: ${{ steps.kanarya.outcome }})"
+          case "${DURUM}" in
+            uyumsuz)
+              echo "::error::arena.ai uyumluluk kanaryası UYUMSUZ sinyali verdi (ölçüm yapıldı: sayfa beklenenden farklı)."
+              exit 1 ;;
+            olculemedi)
+              echo "::warning::arena.ai kanaryası ÖLÇÜLEMEDİ (bot duvarı / erişim engeli / 5xx). Bu 'site bozuldu' anlamına gelmez — uyumluluk bu koşuda BİLİNMİYOR."
+              exit 0 ;;
+            uyumlu)
+              echo "arena.ai kanaryası ötüyor (uyumlu)." ;;
+            *)
+              echo "::error::kanarya beklenmeyen durumda bitti (çıkış kodu ${{ steps.kanarya.outcome }}, durum çıktısı yok)."
+              exit 1 ;;
+          esac

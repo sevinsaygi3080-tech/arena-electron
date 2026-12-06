@@ -164,7 +164,23 @@ ilk kez gerçekten koşunca iki ortam-bağımlı kırılma göründü:
   kurulur (/usr/bin + /bin ikilileri symlink edilir, zsyncmake dışarıda) →
   ölçüm ortamdan bağımsız.
 
-**14. Çekirdek modülerleşti (saf dilim)** — `main.js` içindeki **çift kopyalar**
+**14. Kanarya: "ölçülemedi" artık "uyumsuz" DEĞİLDİ (ölçüldü)** — zamanlanmış
+kanarya iş akışı her gün **kırmızıydı** ve bunu "kanarya sustu (UYUMSUZ)"
+diye bildiriyordu; yani **site bozuldu** sinyali üretiyordu. Gerçek ölçüm:
+GitHub runner IP'si arena.ai'den **403 + "just a moment"** (Cloudflare bot
+duvarı) alıyor — **ölçüm yapılamıyor**, site ise sağlam. Üçüncü bir durum
+eklendi:
+* `uyumlu` (0): 2xx + beklenen boyut + bot duvarı yok.
+* `uyumsuz` (1): ölçüm yapıldı ve sayfa beklenenden farklı → **GERÇEK** sinyal.
+* `ÖLÇÜLEMEDİ` (78): bot duvarı / 429 / 5xx / ağ hatası → site hakkında
+  **bilgi yok**; "uyumlu" da "uyumsuz" da denmez.
+Kanarya 3 kez deneyip engel varsa tekrar dener; iş akışı yalnız **gerçek**
+uyumsuzlukta kırmızıya döner, ölçülemedi durumda `::warning::` + adım özeti
+yazar (görünür, sessiz değil). Ölçüm: `canary-test` **19/19** (yerel sunucu
+ile duvar/küçük sayfa/normal/500/ağ hatası senaryoları; çıkış kodları ve
+"SONUÇ-DURUM" ölçülür). Ayrıca kanaryanın kendi testi `hepsi.sh`'ye eklendi.
+
+**15. Çekirdek modülerleşti (saf dilim)** — `main.js` içindeki **çift kopyalar**
 paketlenen tek kaynağa taşındı: `app/surum.js` (semver + manifest + güncelleme
 kararı), `app/blake2b.js`, `app/guncelleme-cekirdek.js` (minisign doğrulama).
 `guncelleme/cekirdek.js` ve `guncelleme/blake2b.js` artık ince re-export'tur —
@@ -175,6 +191,7 @@ eksik modülde derleme **açık hatayla** durur.
 ### Yeni/değişen testler
 | Test | Durum | Ne ölçer |
 |------|-------|----------|
+| `testler/canary-test.js` | **yeni (19)** | kanarya üç durumu: uyumlu / uyumsuz / ÖLÇÜLEMEDİ; bot duvarı "uyumsuz" diye bildirilmiyor |
 | `testler/pencere-kotasi-test.js` | **yeni (16)** | kota doluysa yeni pencere YOK, mevcut pencerede açılıyor, hız sınırı çürümesi, yıkık sayılmaz |
 | `testler/yanitsiz-pencere-test.js` | **yeni (22)** | donma bildirimi, 30 sn sonra tek kurtarma, zamanında yanıtta iptal, mükerrer olay, bütçe tükenmesi (en çok 3), kapanan pencereye yenileme yok, bozuk nesne çökertmez |
 | `testler/electron-devir-test.js` | 33 → **37** | AppRun: ELECTRON_RUN_AS_NODE temizliği, KULLAN sürüm doğrulaması, fallback kolları |

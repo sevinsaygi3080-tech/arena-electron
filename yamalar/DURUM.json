@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-06T20:28:08.727Z",
+  "tarih": "2026-12-06T20:53:30.265Z",
   "yigin": [
     1,
     2,
@@ -34,8 +34,8 @@
   ],
   "dosyalar": {
     ".github/workflows/canary.yml": {
-      "boyut": 336,
-      "md5": "e20a999cc589c7c3d323b137f065740c"
+      "boyut": 1947,
+      "md5": "3c9e73198551ec73ec7951244421d8f2"
     },
     ".github/workflows/derle.yml": {
       "boyut": 1358,
@@ -50,8 +50,8 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 14888,
-      "md5": "6080ecb1b988015893a3e12c260f85f3"
+      "boyut": 16155,
+      "md5": "80bfa26751bce0c8f3016ac696a6e6dc"
     },
     "app/main.js": {
       "boyut": 287311,
@@ -130,8 +130,8 @@
       "md5": "8754e0c0e7437594066ca517a4b37cfa"
     },
     "testler/canary.js": {
-      "boyut": 1994,
-      "md5": "8f4c55d056b1b2485542b0cd5b127748"
+      "boyut": 6718,
+      "md5": "b5c9e74ffe865413d9859bd1dedc1f8d"
     },
     "testler/cikis-test.js": {
       "boyut": 13277,
@@ -174,8 +174,8 @@
       "md5": "3e3950e024a0ee0724fdf37b798fe6da"
     },
     "testler/hepsi.sh": {
-      "boyut": 8191,
-      "md5": "d93a4c5f026de86bf96b8b7d844daf7f"
+      "boyut": 8230,
+      "md5": "dd4cbb15847243ade4adce1c22dabf37"
     },
     "testler/menu-test.js": {
       "boyut": 7062,
@@ -245,7 +245,7 @@
     "26": "0/2",
     "27": "1/2",
     "28": "0/6",
-    "29": "6/48",
+    "29": "5/48",
     "30": "4/42",
     "31": "4/9",
     "32": "14/27"

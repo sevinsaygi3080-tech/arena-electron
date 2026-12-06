@@ -16,6 +16,9 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 hatali=0
 atlanan=0
+# Her test için üst sınır (asılı test CI'ı yakmasın). DERSLER #5: xvfb takılıyor;
+# v3.111 /tmp dolması da asılmaya yol açıyordu. 124 = timeout.
+ARENA_TEST_TIMEOUT="${ARENA_TEST_TIMEOUT:-300}"
 
 # --- /tmp süpürücü (v3.111): test betikleri trap ile temizlenir AMA
 # SIGKILL/crash'te 300 MB'lık Electron çıkarımları kalır (ölçüldü: /tmp
@@ -37,7 +40,7 @@ kos() {
   local etiket="$1"; shift
   printf '==> %-14s ' "$etiket"
   local cikti kod sonuc
-  cikti=$("$@" 2>&1)
+  cikti=$(timeout --signal=TERM --kill-after=10 "$ARENA_TEST_TIMEOUT" "$@" 2>&1)
   kod=$?
   sonuc=$(echo "$cikti" | grep -E '^SONUÇ' | tail -1)
   if [ "$kod" -eq 0 ] && echo "$cikti" | grep -q '^ATLANDI'; then
@@ -49,8 +52,12 @@ kos() {
     echo "$sonuc"
     return
   fi
-  echo "BAŞARISIZ (çıkış $kod${sonuc:+, $sonuc})"
-  echo "$cikti" | grep -E '✘|Error|error:' | head -6 | sed 's/^/      /'
+  if [ "$kod" -eq 124 ] || [ "$kod" -eq 137 ]; then
+    echo "BAŞARISIZ (zaman aşımı ${ARENA_TEST_TIMEOUT}s, çıkış $kod)"
+  else
+    echo "BAŞARISIZ (çıkış $kod${sonuc:+, $sonuc})"
+  fi
+  echo "$cikti" | grep -E '✘|Error|error:|zaman aşımı|timeout' | head -6 | sed 's/^/      /'
   hatali=$((hatali + 1))
 }
 
@@ -81,9 +88,13 @@ done
 # Uzun süre "bozma-test" adı .js diye arandı, dosya bulunamadı ve koşu
 # "dosya yok" diye kırmızı kaldı; oysa test vardı.
 printf '==> %-14s ' "bozma-test"
-cikti=$(bash testler/bozma-test.sh 2>&1); kod=$?
+cikti=$(timeout --signal=TERM --kill-after=10 "$ARENA_TEST_TIMEOUT" bash testler/bozma-test.sh 2>&1); kod=$?
 sonuc=$(echo "$cikti" | grep -E '^SONUÇ' | tail -1)
-if [ "$kod" -ne 0 ] || [ -z "$sonuc" ]; then
+if [ "$kod" -eq 124 ] || [ "$kod" -eq 137 ]; then
+  echo "BAŞARISIZ (zaman aşımı ${ARENA_TEST_TIMEOUT}s, çıkış $kod)"
+  echo "$cikti" | tail -6 | sed 's/^/      /'
+  hatali=$((hatali + 1))
+elif [ "$kod" -ne 0 ] || [ -z "$sonuc" ]; then
   echo "BAŞARISIZ (çıkış $kod${sonuc:+, $sonuc})"
   echo "$cikti" | tail -6 | sed 's/^/      /'
   hatali=$((hatali + 1))
@@ -101,6 +112,9 @@ kos_node tekrarlanabilir testler/tekrarlanabilir-derleme-test.js
 kos_node gunluk testler/gunluk-test.js
 kos_node geri-donus testler/guncelleme-geri-donus-test.js
 kos_node eski-surum testler/electron-eski-surum-test.js
+kos_node disk-politika testler/disk-politika-test.js
+kos_node yanitsiz-pencere testler/yanitsiz-pencere-test.js
+kos_node pencere-kotasi testler/pencere-kotasi-test.js
 kos_node electron-sha testler/electron-sha-test.js
 kos_node electron-devir testler/electron-devir-test.js
 

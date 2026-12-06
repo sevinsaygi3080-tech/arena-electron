@@ -259,7 +259,8 @@ function yeniOrtam(ekstra) {
     ? [...kb[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\n/g, '').replace(/\\"/g, '"')).join('')
     : 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
 
-  const cocuk = cp.spawn('/bin/sh', ['-c', kabuk, 'sh', String(uyku.pid), hedef, ''],
+  // Kabuk imzası: <pid> <hedef> <yedek> <isaret> [...args]
+  const cocuk = cp.spawn('/bin/sh', ['-c', kabuk, 'sh', String(uyku.pid), hedef, '', ''],
     { detached: true, stdio: 'ignore' });
   cocuk.unref();
   const bekle = (ms) => { try { cp.execSync('sleep ' + (ms / 1000)); } catch { } };

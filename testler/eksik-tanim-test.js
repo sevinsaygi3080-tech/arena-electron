@@ -26,6 +26,13 @@ const tanimli = new Set();
 for (const m of src.matchAll(/(?:^|\n)\s*(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g)) tanimli.add(m[1]);
 for (const m of src.matchAll(/(?:^|\n)\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function|\()/g)) tanimli.add(m[1]);
 for (const m of src.matchAll(/(?:^|\n)\s*class\s+([A-Za-z_$][\w$]*)/g)) tanimli.add(m[1]);
+// v3.112+ : modüle çıkarılan semboller (require destructuring) de tanımlıdır.
+for (const m of src.matchAll(/(?:^|\n)\s*(?:const|let|var)\s*\{([^}]+)\}\s*=\s*require\(/g)) {
+  for (const part of m[1].split(',')) {
+    const name = part.trim().split(/\s+as\s+|\s*:\s*/).pop().trim();
+    if (/^[A-Za-z_$][\w$]*$/.test(name)) tanimli.add(name);
+  }
+}
 
 // --- güvenlik/kritik yollarda ÇAĞRILAN ve TANIMLI OLMAK ZORUNDA olanlar ---
 // (elle seçilmiş liste: yanlış pozitif üretmeyen, gerçek risk taşıyan adlar)
@@ -41,6 +48,11 @@ const ZORUNLU = [
   'ayna_acik_mi', 'ayna_indir', 'ayna_manifest_id', 'ayna_manifest_imza_id',
   'guncelleme_ayna_hazirla',
   'eski_cerez_kopyalarini_supur', 'cikis',
+  // disk kotası/retention (v3.113)
+  'diski_tart', 'onbellek_klasorleri', 'disk_kullanim_raporu', 'onbellek_kotasini_uygula',
+  'disk_kullanimini_goster', 'disk_temizligi_calistir', 'disk_temizle_ve_bildir',
+  // yanıtsız pencere kurtarması (v3.113)
+  'pencere_yanit_izle', 'cokme_kurtarilabilir_mi',
 ];
 
 console.log('1) Güvenlik/güncelleme yolundaki fonksiyonlar TANIMLI');
@@ -68,9 +80,10 @@ console.log('3) Güncelleme doğrulama zinciri EKSİKSİZ');
                   'guncelleme_paketi_hazirla', 'guncelleme_atomik_yerlestir'];
   const yok = zincir.filter((a) => !tanimli.has(a));
   ok('beş adımlı zincir tam', yok.length === 0, yok.join(', '));
-  // imza denetimi gerçekten PAKET içeriği üzerinde mi?
+  // imza denetimi gerçekten PAKET içeriği üzerinde mi? (tek kaynak modül)
+  const cekirdekSrc = fs.readFileSync(path.join(__dirname, '..', 'app', 'guncelleme-cekirdek.js'), 'utf8');
   ok('minisign_dogrula imzayı İÇERİK üzerinde doğruluyor',
-     /function minisign_dogrula\(icerikTamponu/.test(src));
+     /function minisign_dogrula\(icerikTamponu/.test(cekirdekSrc) || /function minisign_dogrula\(icerikTamponu/.test(src));
 }
 
 console.log('4) Selftest "tanımsız fonksiyon" istisnasını yakalıyor');

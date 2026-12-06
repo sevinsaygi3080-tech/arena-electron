@@ -57,33 +57,48 @@ const main = fs.readFileSync(mainYolu, 'utf8');
 const KORUNAN = [path.join(os.homedir(), '.bashrc'), path.join(os.homedir(), '.profile')]
   .map((p) => { try { const s = fs.statSync(p); return { p, boy: s.size, mt: s.mtimeMs }; } catch { return { p, yok: true }; } });
 
+// v3.113 — MODÜLERLEŞME: akış işlevlerinin bir kısmı artık app/main.js'te
+// değil app/<modül>.js içinde (surum/blake2b/guncelleme-cekirdek/guncelleme-io).
+// AYIKLAMA TEK DOSYAYA BAKMAZ; AppImage'e giren TÜM JS kaynaklarına bakar.
+// Bu dosyalar da paketlenen baytların kendisidir — ölçüm gevşemedi.
+const kaynakYardimci = require(path.join(KOK, 'testler', 'kaynak-yardimci.js'));
+const kaynaklar = kaynakYardimci.kaynaklar();
+kontrol('paketlenen kaynak sayısı >= 5 (modüller dahil)', kaynaklar.length >= 5,
+  'bulunan: ' + kaynaklar.map((k) => k.ad).join(','));
+
 function islev(ad) {
-  const b = main.indexOf('function ' + ad + '(');
-  if (b < 0) return null;
-  let d = 0, basladi = false;
-  for (let j = main.indexOf('{', b); j < main.length; j++) {
-    const c = main[j];
-    if (c === '{') { d++; basladi = true; }
-    else if (c === '}') { d--; if (basladi && d === 0) return main.slice(b, j + 1); }
-  }
-  return null;
+  // Kısa/çakışabilir adlar (G, sikistir, ekleG) YALNIZ blake2b.js'te aranır.
+  const blakeAdlari = ['ekleG', 'G', 'sikistir', 'yerlesikDene', 'blake2b512_saf'];
+  return kaynakYardimci.islev(ad, blakeAdlari.includes(ad) ? BLAKE : undefined);
 }
+const BLAKE = 'app/blake2b.js';
 function sabit(ad) {
-  const i = main.indexOf('const ' + ad + ' = ');
-  if (i < 0) return null;
-  const nokta = main.indexOf(';', i);
-  if (nokta < 0) return null;
-  return main.slice(i, nokta + 1);
+  // blake2b.js'te bazı durum değişkenleri `let` ile tanımlı (yerlesikDenendi…)
+  return kaynakYardimci.sabit(ad, ad === 'v' || ad === 'mlo' || ad === 'mhi' ? BLAKE : undefined) ||
+    (() => {
+      for (const k of kaynaklar) {
+        const b = k.src.indexOf('let ' + ad + ' = ');
+        if (b < 0) continue;
+        const nokta = k.src.indexOf(';', b);
+        if (nokta > b) return k.src.slice(b, nokta + 1);
+      }
+      return null;
+    })();
 }
 
 // v3.107 — BLAKE2b 32-bit lo/hi uygulaması: yardımcı işlevler ve çalışma
 // alanları da ayıklanır (isimler değişti: IV → IVLO/IVHI, M64/dondur/cikti YOK).
 // v3.111 — on_karsilastir: ön sürüm sıralaması (beta.2 < beta.10) ayrı
 // işlev; ayıklanmazsa surum_karsilastir çalışma anında ReferenceError verir.
-const ISLEVLERR = ['blakeEkle', 'blakeG', 'blakeSikistir', 'blake2b512_saf', 'minisign_dogrula', 'surum_coz',
+const ISLEVLERR = ['blake2b512_saf', 'minisign_dogrula', 'surum_coz',
   'on_karsilastir', 'surum_karsilastir', 'manifest_dogrula', 'guncelleme_karari',
   'guncelleme_kaynagi_oku', 'guncelleme_paketi_hazirla', 'guncelleme_atomik_yerlestir'];
-const SABITLER = ['IVLO', 'IVHI', 'SIGMA', 'blakeDurum', 'blakeMlo', 'blakeMhi'];
+// v3.113 — ADLAR GERÇEKLE EŞLEŞTİ: v3.107'de blake2b yeniden yazıldı
+// (blakeDurum/blakeMlo/blakeMhi → v/mlo/mhi; blakeEkle/blakeG/blakeSikistir →
+// ekleG/G/sikistir; "dondur" artık gömülü). Eski adlar yüzünden test yalnız
+// ARENA_E2E=1 ile koştuğu için sessizce bayatlamıştı — ölçüm kaynağı gerçek.
+const SABITLER = ['IVLO', 'IVHI', 'SIGMA', 'v', 'mlo', 'mhi', 'yerlesikDenendi', 'yerlesikVar'];
+const ISLEV_EK = ['ekleG', 'G', 'sikistir', 'yerlesikDene'];
 
 const parcalar = [];
 for (const a of SABITLER) {
@@ -91,7 +106,7 @@ for (const a of SABITLER) {
   kontrol('kaynakta sabit var: ' + a, !!s);
   if (s) parcalar.push(s);
 }
-for (const a of ISLEVLERR) {
+for (const a of ISLEVLERR.concat(ISLEV_EK)) {
   const s = islev(a);
   kontrol('kaynakta fonksiyon var: ' + a, !!s);
   if (s) parcalar.push(s);
@@ -102,8 +117,13 @@ const gomme = /const ARENA_GENEL_ANAHTAR = '([^']+)';/.exec(main);
 kontrol('gömülü genel anahtar app/main.js içinde', !!(gomme && /^RWS/.test(gomme[1])));
 const GOMLU = gomme ? gomme[1] : '__YOK__';
 
+// genel_anahtar_ayarla: guncelleme-io.js'in varsayılan anahtarı. Modül gerçek
+// main.js'te olduğu gibi burada da açıkça ayarlanır (çağrı biçimleri aynı kalır).
 const akis = new Function('fs', 'path', 'crypto', 'ARENA_GENEL_ANAHTAR',
+  'let VARSAYILAN_ANAHTAR = "";\nfunction genel_anahtar_ayarla(a) { VARSAYILAN_ANAHTAR = String(a || ""); }\n' +
+  'function genel_anahtar() { return VARSAYILAN_ANAHTAR; }\n' +
   parcalar.join('\n') +
+  '\ngenel_anahtar_ayarla(ARENA_GENEL_ANAHTAR);' +
   '\nreturn { guncelleme_kaynagi_oku, guncelleme_paketi_hazirla, guncelleme_atomik_yerlestir,' +
   ' minisign_dogrula, manifest_dogrula, guncelleme_karari, blake2b512_saf, surum_coz };');
 

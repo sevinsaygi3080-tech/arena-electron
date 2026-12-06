@@ -44,17 +44,16 @@ console.log('2) findInPage: sayaç found-in-page olayından gelmeli');
 
 console.log('3) manifest: tek okuma (TOCTOU)');
 {
-  const blok = src.slice(src.indexOf('const ham = manifest'), src.indexOf('minisign_dogrula'));
-  ok('manifest tamponu bir kez okunuyor', /const manifestTamponu = fs\.readFileSync\(manifestYolu\)/.test(src));
-  ok('imza aynı tampon üzerinden', /minisign_dogrula\(manifestTamponu,/.test(src));
+  // v3.113 — gövde artık app/guncelleme-io.js içinde; kaynak-yardimci TÜM
+  // paketlenen dosyalara bakar (modülerleşme ölçümü bozmasın).
+  const ky = require('./kaynak-yardimci.js');
+  const fm = ky.islev('guncelleme_kaynagi_oku') || '';
+  ok('manifest tamponu bir kez okunuyor', /const manifestTamponu = fs\.readFileSync\(manifestYolu\)/.test(fm));
+  ok('imza aynı tampon üzerinden', /minisign_dogrula\(manifestTamponu,/.test(fm));
   // Yalnız manifest_denetle() içindeki okuma sayılır. Betiğin sonundaki
   // --tani/-selftest koşu kolları kendi geçici manifestlerini kurar; onlar
   // üretim yolu değildir.
-  const basI = src.indexOf('function ' + 'guncelleme_kaynagi_oku');
-  let d = 0, i = src.indexOf('{', basI), sonI = src.length;
-  for (; i < src.length; i++) { if (src[i] === '{') d++; else if (src[i] === '}') { d--; if (!d) { sonI = i; break; } } }
-  const uretim = src.slice(basI, sonI);
-  const okumaSayisi = (uretim.match(/readFileSync\(manifestYolu/g) || []).length;
+  const okumaSayisi = (fm.match(/readFileSync\(manifestYolu/g) || []).length;
   ok('guncelleme_kaynagi_oku() manifestYolu yalnız 1 kez okuyor', okumaSayisi === 1, 'bulunan: ' + okumaSayisi);
 }
 

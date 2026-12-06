@@ -98,8 +98,14 @@ console.log('  --- 2) günlük dosyası: izin + sınırsız büyüme ---');
     /statSync\(GUNLUK_YOL\)\.size\s*>\s*GUNLUK_AZAMI_BAYT/.test(fn || ''));
   kk('boyut aşınca kırpılıyor (yalnız ilk yazmada değil)',
     /GUNLUK_AZAMI_BAYT/.test(fn || '') && (fn.match(/GUNLUK_AZAMI_BAYT/g) || []).length >= 1);
-  kk('sabitler doğru tanımlı',
-    /GUNLUK_AZAMI_BAYT\s*=\s*1024\s*\*\s*1024/.test(k) && /GUNLUK_IZIN\s*=\s*0o600/.test(k));
+  // v3.113 — TEK POLİTİKA: sınır artık DISK_POLITIKASI.gunlukAzamiBayt'tan
+  // türetilir. Ölçüt "1 MB" DEĞERİNİN tek bir yerde tanımlı olması: ya doğrudan
+  // sabit, ya politika nesnesinden türetme. İkisi de yoksa KIRMIZI.
+  kk('günlük boyut sınırı 1 MB olarak tanımlı (tek kaynak)',
+    /GUNLUK_AZAMI_BAYT\s*=\s*1024\s*\*\s*1024/.test(k) ||
+    (/gunlukAzamiBayt:\s*1024\s*\*\s*1024/.test(k) &&
+     /GUNLUK_AZAMI_BAYT\s*=\s*DISK_POLITIKASI\.gunlukAzamiBayt/.test(k)));
+  kk('günlük izni 0600 olarak tanımlı', /GUNLUK_IZIN\s*=\s*0o600/.test(k));
 
   // GERÇEK çalıştırma: gl()'yi sahte XDG_STATE_HOME ile koştur, izni ve kırpmayı ölç
   const ev = path.join(gecici, 'durum');

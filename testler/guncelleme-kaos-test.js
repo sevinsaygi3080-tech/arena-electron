@@ -70,7 +70,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
 {
   const yok = path.join(os.tmpdir(), 'arena-kaos-yok-' + Date.now());
   let r = null;
-  try { r = akis.kaynagi_oku(yok); } catch (e) { r = { durum: 'firLADI', neden: String(e) }; }
+  try { r = akis.kaynagi_oku(yok, ANA.genelB64); } catch (e) { r = { durum: 'firLADI', neden: String(e) }; }
   kontrol('kaos1: olmayan klasör çökme yapmaz', r && r.durum === 'yok', r && r.neden);
 }
 
@@ -78,7 +78,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
 {
   const s = depoKur();
   fs.unlinkSync(path.join(s.kaynak, 'guncelleme.json'));
-  const r = akis.kaynagi_oku(s.kaynak);
+  const r = akis.kaynagi_oku(s.kaynak, ANA.genelB64);
   kontrol('kaos2: manifest yoksa "yok"', r.durum === 'yok', r.neden);
 }
 
@@ -86,7 +86,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
 {
   const s = depoKur();
   fs.writeFileSync(path.join(s.kaynak, 'guncelleme.json'), '{bozuk json,,');
-  const r = akis.kaynagi_oku(s.kaynak);
+  const r = akis.kaynagi_oku(s.kaynak, ANA.genelB64);
   kontrol('kaos3: bozuk manifest "hata" verir, fırlatmaz', r.durum === 'hata', r.neden);
 }
 
@@ -96,7 +96,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
   const metin = JSON.stringify({ surum: '3.100.0', dosya: '../etc/passwd', sha256: 'a'.repeat(64) }) + '\n';
   fs.writeFileSync(path.join(s.kaynak, 'guncelleme.json'), metin);
   fs.writeFileSync(path.join(s.kaynak, 'guncelleme.json.minisig'), imzala(Buffer.from(metin), ANA, 'surum:3.100.0'));
-  const r = akis.kaynagi_oku(s.kaynak);
+  const r = akis.kaynagi_oku(s.kaynak, ANA.genelB64);
   kontrol('kaos4: traversal manifest reddedilir', r.durum === 'hata', r.neden);
   kontrol('kaos4: kurulu klasörde hiçbir .part yazılmadı', partKaldimi(s.kurulu).length === 0);
 }
@@ -104,7 +104,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
 // --- Kaos 5: manifest imzası yok (akış "yok" seviyesinde kalır) ---
 {
   const s = depoKur({ manifestImzasi: false });
-  const r = akis.kaynagi_oku(s.kaynak);
+  const r = akis.kaynagi_oku(s.kaynak, ANA.genelB64);
   kontrol('kaos5: imzasız manifest "var" olmaz', r.durum === 'yok', r.neden);
 }
 
@@ -113,7 +113,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
   // Simülasyon: inen paket yarıda kaldı, manifest ise tam dosyanın sha'sını taşıyor.
   const tamSha = kripto.createHash('sha256').update(ANA_TAMAM).digest('hex');
   const s = depoKur({ paket: ANA_TAMAM.subarray(0, 100), shaDegisik: tamSha });
-  const r = akis.kaynagi_oku(s.kaynak);
+  const r = akis.kaynagi_oku(s.kaynak, ANA.genelB64);
   kontrol('kaos6: kaynak okundu', r.durum === 'var', r.neden);
   const h = akis.paketi_hazirla(s.kaynak, r.manifest, s.kurulu, ANA.genelB64);
   kontrol('kaos6: yarım paket reddedilir (sha256)', h.basarili === false && /sha256/.test(h.neden), h.neden);
@@ -126,7 +126,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
 {
   const s = depoKur();
   fs.unlinkSync(path.join(s.kaynak, 'ArenaAI-x86_64.AppImage.minisig'));
-  const r = akis.kaynagi_oku(s.kaynak);
+  const r = akis.kaynagi_oku(s.kaynak, ANA.genelB64);
   const h = akis.paketi_hazirla(s.kaynak, r.manifest, s.kurulu, ANA.genelB64);
   kontrol('kaos7: imzasız paket reddedilir', h.basarili === false && /imza/.test(h.neden), h.neden);
   kontrol('kaos7: .part kalıntı bırakılmaz', partKaldimi(s.kurulu).length === 0);
@@ -138,7 +138,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
   const yabanci = anahtarUret();
   fs.writeFileSync(path.join(s.kaynak, 'ArenaAI-x86_64.AppImage.minisig'),
     imzala(ANA_TAMAM, yabanci, 'surum:3.100.0'));
-  const r = akis.kaynagi_oku(s.kaynak);
+  const r = akis.kaynagi_oku(s.kaynak, ANA.genelB64);
   const h = akis.paketi_hazirla(s.kaynak, r.manifest, s.kurulu, ANA.genelB64);
   kontrol('kaos8: yabancı imzalı paket reddedilir', h.basarili === false && /imza/.test(h.neden), h.neden);
   kontrol('kaos8: .part kalıntı bırakılmaz', partKaldimi(s.kurulu).length === 0);
@@ -147,7 +147,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
 // --- Kaos 9: imzalı sürüm ≠ manifest sürümü (korsan yayını: içerik uyuşuyor) ---
 {
   const s = depoKur({ imzaliSurum: '9.9.9' });
-  const r = akis.kaynagi_oku(s.kaynak);
+  const r = akis.kaynagi_oku(s.kaynak, ANA.genelB64);
   const h = akis.paketi_hazirla(s.kaynak, r.manifest, s.kurulu, ANA.genelB64);
   kontrol('kaos9: imzalı/manifest sürüm uyuşmazlığı reddedilir',
     h.basarili === false && /sürüm/.test(h.neden), h.neden);
@@ -180,7 +180,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
   const s = depoKur();
   fs.chmodSync(s.kurulu, 0o555);
   let h = null;
-  try { h = akis.paketi_hazirla(s.kaynak, akis.kaynagi_oku(s.kaynak).manifest, s.kurulu, ANA.genelB64); }
+  try { h = akis.paketi_hazirla(s.kaynak, akis.kaynagi_oku(s.kaynak, ANA.genelB64).manifest, s.kurulu, ANA.genelB64); }
   catch (e) { h = { basarili: false, neden: 'FIRLADI: ' + e.message }; }
   fs.chmodSync(s.kurulu, 0o755);
   kontrol('kaos11: yazılamayan hedefe kopya hatası döndürülür, fırlatılmaz',
@@ -213,7 +213,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
     fazladan: 'gelecek-alan', kanal: 'yerel' }) + '\n';
   fs.writeFileSync(path.join(s.kaynak, 'guncelleme.json'), metin);
   fs.writeFileSync(path.join(s.kaynak, 'guncelleme.json.minisig'), imzala(Buffer.from(metin), ANA, 'surum:3.100.0'));
-  const r = akis.kaynagi_oku(s.kaynak);
+  const r = akis.kaynagi_oku(s.kaynak, ANA.genelB64);
   kontrol('kaos13: ekstra alanlı manifest "var" (ileriye uyumlu)', r.durum === 'var', r.neden);
 }
 
@@ -227,7 +227,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
   const st = fs.statfsSync(s.kaynak);
   const bos = Number(st.bavail) * Number(st.bsize);
   fs.truncateSync(hedef, Math.max(bos * 3, 1024 * 1024 * 1024));
-  const r = akis.kaynagi_oku(s.kaynak);
+  const r = akis.kaynagi_oku(s.kaynak, ANA.genelB64);
   const h = akis.paketi_hazirla(s.kaynak, r.manifest, s.kurulu, ANA.genelB64);
   kontrol('kaos15: disk yetersizse REDDEDİLİR', h.basarili === false, h.neden || 'kabul edildi');
   kontrol('kaos15: neden "disk yetersiz" + MB değerleri içerir',
@@ -240,7 +240,7 @@ console.log('=== GÜNCELLEME KAOS TESTLERİ (akis.js + cekirdek.js, gerçek fs) 
 // --- Kaos 14: sha alanı küçük harf dışı büyük harf (manifest_dogrula katı) ---
 {
   const s = depoKur({ shaDegisik: kripto.createHash('sha256').update(ANA_TAMAM).digest('hex').toUpperCase() });
-  const r = akis.kaynagi_oku(s.kaynak);
+  const r = akis.kaynagi_oku(s.kaynak, ANA.genelB64);
   kontrol('kaos14: büyük-harflı sha reddedilir (hata)', r.durum === 'hata', r.neden);
 }
 

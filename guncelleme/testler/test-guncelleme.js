@@ -134,8 +134,10 @@ kontrol('Ed (önceden özetlenmemiş) reddedilir', cekirdek.minisign_dogrula(ice
     kontrol('openPath Promise olarak ele alınır', /Promise\.resolve\(shell\.openPath/.test(main));
     kontrol('"kaynak yok" iletisi gerekçe + klasör durumu taşır',
       /Güncelleme kaynağı yok',\s*\n?\s*'Kurulabilir AppImage paketi yok — ' \+ k\.neden/.test(main));
+    // v3.113 — gövde app/guncelleme-io.js'te (modülerleşme; kural aynı).
+    const ioKaynak = fs.readFileSync(path.join(__dirname, '..', '..', 'app', 'guncelleme-io.js'), 'utf8');
     kontrol('v3.109: klasör varken "yok" denmez (içerik sayılır)',
-      /klasör VAR ama imzalı guncelleme\.json yok/.test(main));
+      /klasör VAR ama imzalı guncelleme\.json yok/.test(ioKaynak) && /içeride: /.test(ioKaynak));
     // v3.111 — GitHub UYGULAMA kanali KALDIRILDI (kullanici: uzak arena deposu
     // yok; sadece resmî Electron release'leri var). Eski v3.101/v3.102
     // kontrolleri kanalin IÇ davranisini ölçüyordu; artik KALDIRMA dogrulanir:

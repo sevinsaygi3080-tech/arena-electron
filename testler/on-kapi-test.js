@@ -61,28 +61,52 @@ try {
   kontrol('derleme çıktısı/geçici dosyalar izlenmiyor', kirli.length === 0, kirli.slice(0, 3).join(','));
 }
 
-// --- 5) Sürüm adları tutarlı (CHANGELOG + betik + DURUM.json) ---
+// --- 5) Sürüm adları tutarlı (CHANGELOG + betik; semver karşılaştırmalı) ---
+// ESKİSİ sözlükseldi: "3.112.0" >= "3.99.0" gibi beta.10 < beta.2 tuzakları
+// (v3.112'de ölçülen hata) burada da vardı. Artık guncelleme çekirdeğinin
+// surum_karsilastir'ı kullanılır; app/package.json <-> BETIK_SURUM kilidi
+// testler/surum-test.js'te (1b) ölçülür — burada çift bakılmaz.
 {
   const changelog = fs.readFileSync('CHANGELOG.md', 'utf8');
-  const enUst = (changelog.match(/^## \[([0-9]+\.[0-9]+\.[0-9]+)\]/m) || [, ''])[1];
+  const enUst = (changelog.match(/^## \[([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\]/m) || [, ''])[1];
   const betikSurum = (fs.readFileSync('arena-ai-appimage.sh', 'utf8')
-    .match(/^BETIK_SURUM="([0-9.]+)"/m) || [, ''])[1];
-  kontrol('CHANGELOG en üst sürümü betik sürümünden KÜÇÜK değil',
-    !!enUst && !!betikSurum && enUst >= betikSurum, `changelog=${enUst} betik=${betikSurum}`);
+    .match(/^BETIK_SURUM="([^"]+)"/m) || [, ''])[1];
+  let karsilastir = null;
+  try { karsilastir = require('../guncelleme/cekirdek.js').surum_karsilastir; } catch {}
+  const cmp = (karsilastir && enUst && betikSurum) ? karsilastir(enUst, betikSurum) : null;
+  kontrol('CHANGELOG en üst sürümü betik sürümünden KÜÇÜK değil (semver)',
+    cmp !== null && cmp >= 0, `changelog=${enUst} betik=${betikSurum}`);
 }
 
-// --- 6) Güncelleme akışı İKİ kopyada da aynı yeteneği taşır ---
-// ÖLÇÜLDÜ: `guncelleme/akis.js` bağımsız modül, `app/main.js` ise gömülü kopya.
-// Birine eklenen koruma diğerinde unutulabiliyordu (disk denetimi önce yalnız
-// main.js'e girmişti; kaos testi gerçek modülü ölçtüğü için yakaladı).
+// --- 6) Güncelleme akışı TEK uygulama taşır (v3.113) ---
+// ÖLÇÜLEN ESKİ DURUM: aynı üç işlevin ÜÇ kopyası vardı (app/main.js,
+// guncelleme/akis.js ve — öncesinde — eklenti). Kopyalar sapmıştı: akis.js
+// manifest imzasını hiç denetlemiyordu, disk ön denetimi önce yalnız main.js'e
+// girmişti. Artık gövde tek yerde: app/guncelleme-io.js. Burada ölçülen:
+// (a) koruma tek kaynakta mı, (b) kopya ÇOĞALMAMIŞ mı, (c) çağıranlar ona
+// gerçekten bağlı mı (biri kendi gövdesini yazarsa yakalanır).
 {
+  const io = fs.readFileSync('app/guncelleme-io.js', 'utf8');
   const akis = fs.readFileSync('guncelleme/akis.js', 'utf8');
   const main = fs.readFileSync('app/main.js', 'utf8');
-  kontrol('disk ön denetimi akis.js içinde', /disk yetersiz/.test(akis) && /statfsSync/.test(akis));
-  kontrol('disk ön denetimi app/main.js içinde', /disk yetersiz/.test(main) && /statfsSync/.test(main));
-  kontrol('iki kopya da aynı MB biçimini kullanıyor',
-    /disk yetersiz: ' \+ Math\.round\(gerekli \/ 1048576\)/.test(akis) &&
-    /disk yetersiz: ' \+ Math\.round\(gerekli \/ 1048576\)/.test(main));
+  kontrol('disk ön denetimi tek kaynakta (app/guncelleme-io.js)',
+    /disk yetersiz/.test(io) && /statfsSync/.test(io));
+  kontrol('MB biçimi tek kaynakta',
+    /disk yetersiz: ' \+ Math\.round\(gerekli \/ 1048576\)/.test(io));
+  // Kopya çoğalma denetimi: 'disk yetersiz' metni paketlenen kaynaklarda ve
+  // akis.js'te YALNIZ bir kez geçmeli.
+  const tumu = [io, akis, main,
+    fs.readFileSync('app/surum.js', 'utf8'),
+    fs.readFileSync('app/blake2b.js', 'utf8'),
+    fs.readFileSync('app/guncelleme-cekirdek.js', 'utf8')];
+  const adet = tumu.reduce((t, x) => t + (x.match(/disk yetersiz/g) || []).length, 0);
+  kontrol('disk ön denetimi kopyalanmamış (tek uygulama)', adet === 1, 'bulunan: ' + adet);
+  kontrol('akis.js ince kabuk (kendi gövdesi yok)',
+    /guncelleme-io/.test(akis) && !/statfsSync/.test(akis) && !/sha256 UYUŞMUYOR/.test(akis));
+  kontrol('app/main.js aynı modülü kullanıyor', /require\('\.\/guncelleme-io\.js'\)/.test(main));
+  kontrol('gömülü anahtar modüle açıkça geçiriliyor',
+    /genel_anahtar_ayarla: guncelleme_anahtarini_ayarla/.test(main) &&
+    /guncelleme_anahtarini_ayarla\(ARENA_GENEL_ANAHTAR\)/.test(main));
 }
 
 // --- 7) Test listesi gerçekten var olan dosyaları gösteriyor ---

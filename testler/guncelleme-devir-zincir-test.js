@@ -157,8 +157,14 @@ kk('dialog içe aktarılır (menü çökmesi kapalı)',
   /Notification, dialog } = require\('electron'\)/.test(main));
 kk('showOpenDialogSync dialog kullanır (içe aktarımla tutarlı)',
   /dialog\.showOpenDialogSync/.test(main));
-kk('kaynak okuyucu klasörün GERÇEK hâlini yazar ("klasör VAR ama…")',
-  /klasör VAR ama imzal|klasör VAR/.test(main) && /içeride: /.test(main));
+// v3.113 — gövde app/guncelleme-io.js'e taşındı; mesaj orada ölçülür
+// (modülerleşme ölçümü bozmasın, kural aynı kalsın).
+{
+  const ky = require('./kaynak-yardimci.js');
+  const oku = ky.islev('guncelleme_kaynagi_oku') || '';
+  kk('kaynak okuyucu klasörün GERÇEK hâlini yazar ("klasör VAR ama…")',
+    /klasör VAR ama imzal/.test(oku) && /içeride: /.test(oku));
+}
 
 // (uygunFn/yapFn yukarıda 2. bölümde tanımlı — aynı değişkeni kullan.)
 kk('gizli/küçültülmüş pencerede 60 sn eşiği ATLANIR (anında devir)',
@@ -217,7 +223,8 @@ if (KABUK) {
   const hedef = path.join(gecici, 'hedef.sh');
   fs.writeFileSync(hedef, '#!/bin/sh\necho basladi > "' + isaret + '"\n', { mode: 0o755 });
   const uyku = cp.spawn('/bin/sh', ['-c', 'sleep 2'], { stdio: 'ignore' });
-  const cocuk = cp.spawn('/bin/sh', ['-c', KABUK, 'sh', String(uyku.pid), hedef, ''],
+  // Kabuk imzası: <pid> <hedef> <yedek> <isaret> [...args]
+  const cocuk = cp.spawn('/bin/sh', ['-c', KABUK, 'sh', String(uyku.pid), hedef, '', ''],
     { detached: true, stdio: 'ignore' });
   cocuk.unref();
   try { cp.execSync('sleep 0.7'); } catch { }

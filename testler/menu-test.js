@@ -65,9 +65,20 @@ const komut_haritasi = {
   'yapistir': 'paste', 'hepsini-sec': 'selectAll',
 };
 
+// v3.113 — DİSK menü öğeleri: "tıklıyorum, hiçbir şey olmuyor" hatasını
+// yakalamak için zinciri sahte bağımlılıklarla GERÇEKTEN koşturuyoruz.
+const clipboard = { writeText: () => eylemler.push('pano') };
+const disk_kullanim_raporu = () => ({ toplam: 0, kalemler: [], sinir: 1, metin: 'test' });
+const mb = (b) => b + ' B';
+const guncelleme_bayak_artik_temizle = () => eylemler.push('part-temizle');
+const electron_eski_surumleri_temizle = () => eylemler.push('surum-temizle');
+const onbellek_kotasini_uygula = () => { eylemler.push('onbellek-kota'); return { temizlendi: true }; };
+const dialog_yerine_bildirim = (a, b) => eylemler.push('bildirim:' + a);
+
 let hata = 0;
 let kaynak = '';
-for (const f of ['hedef_pencere', 'hedef_bilgisi', 'hedef_wc', 'duzenleme_hedefi', 'duzenle', 'sayfayi_yenile', 'geri_git', 'ileri_git', 'yakinlastir', 'uygulama_menusu']) {
+for (const f of ['hedef_pencere', 'hedef_bilgisi', 'hedef_wc', 'duzenleme_hedefi', 'duzenle', 'sayfayi_yenile', 'geri_git', 'ileri_git', 'yakinlastir', 'uygulama_menusu',
+  'disk_kullanimini_goster', 'disk_temizligi_calistir', 'disk_temizle_ve_bildir']) {
   const g = al(f);
   if (!g) { console.log('BULUNAMADI: ' + f); hata++; } else kaynak += g + '\n';
 }
@@ -81,7 +92,14 @@ const duz = [];
   }
 })(uygulama_menusu().items, '');
 
-const kk = (ad, ok, ek) => { if (!ok) hata++; console.log((ok ? '  ✔ ' : '  ✘ ') + ad + (ok ? '' : '  ' + (ek || ''))); };
+// v3.113 — SAYAÇ ARTIK GERÇEK: önceden özet satırı "23/23" sabit yazılıydı;
+// öğe eklenince/çıkarılınca sayı yalan söylüyordu (ölçüm yoksa yeşil yok).
+let toplam = 0;
+const kk = (ad, ok, ek) => {
+  toplam++;
+  if (!ok) hata++;
+  console.log((ok ? '  ✔ ' : '  ✘ ') + ad + (ok ? '' : '  ' + (ek || '')));
+};
 
 function dene(tamEtiket, beklenen) {
   const hedef = duz.find((x) => x.oge.label === tamEtiket);
@@ -106,6 +124,8 @@ dene('Sayfada bul', 'send');
 dene('Geliştirici Araçları (Ctrl+Shift+I)', 'toggleDevTools');
 dene('Tam ekran (F11)', 'fullscreen:true');
 dene('Çıkış', 'cikis');
+dene('Disk kullanımı', 'pano');
+dene('Diski şimdi temizle', 'bildirim:Disk temizliği');
 dene('Önceki sayfaya git (Alt+←)', 'goBack');
 dene('Sonraki sayfaya git (Alt+→)', 'goForward');
 
@@ -131,5 +151,7 @@ const hiz = duz.filter((x) => x.oge.accelerator).map((x) => x.oge.accelerator);
 kk('kısayol çakışması yok', hiz.length === new Set(hiz).size);
 
 console.log('');
-console.log(hata === 0 ? 'SONUÇ: MENÜ İŞLEVLERİ ÇALIŞIYOR (23/23)' : 'SONUÇ: ' + hata + ' HATA');
+console.log(hata === 0
+  ? 'SONUÇ: MENÜ İŞLEVLERİ ÇALIŞIYOR (' + (toplam - hata) + '/' + toplam + ')'
+  : 'SONUÇ: MENÜ İŞLEVLERİ HATALI (' + (toplam - hata) + '/' + toplam + ')');
 process.exit(hata === 0 ? 0 : 1);

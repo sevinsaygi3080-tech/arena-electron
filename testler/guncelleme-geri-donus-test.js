@@ -37,7 +37,12 @@ const KABUK = [...kabukParca[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)]
   .map((m) => m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"')).join('');
 kontrol('kabuk betiği üretimden ayıklandı', KABUK.length > 40, KABUK.length + ' bayt');
 kontrol('kabuk 10 sn sağlık penceresi içeriyor', /sleep 10/.test(KABUK));
-kontrol('kabuk yedek varsa mv -f + exec yapıyor', /mv -f "\$yedek" "\$hedef" && exec/.test(KABUK));
+// Not: geri dönüş, mv + (isteğe bağlı işaret yazımı) + exec sırasını kullanır;
+// arada .geri-donus işareti yazılabilir, bu yüzden "&& exec" bitişikliği şart değil.
+kontrol('kabuk yedek varsa mv -f + exec yapıyor',
+  /mv -f "\$yedek" "\$hedef"/.test(KABUK) &&
+  /exec "\$hedef" "\$@"/.test(KABUK) &&
+  KABUK.indexOf('mv -f "$yedek" "$hedef"') < KABUK.indexOf('exec "$hedef" "$@"'));
 
 // Düzenek: eski sürüm = çalışan betik (iz bırakır), yeni sürüm = değişken
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-rollback-'));

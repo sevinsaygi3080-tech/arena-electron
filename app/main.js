@@ -46,7 +46,25 @@ function gunluk_dosyasi() {
 }
 let GUNLUK_YOL = null;
 let GUNLUK_YAZIM = 0;
-const GUNLUK_AZAMI_BAYT = 1024 * 1024;   // 1 MB
+// v3.113 — TEK DİSK KOTASI / RETENTION POLİTİKASI
+// ÖLÇÜLEN EKSİK: günlük (1 MB), eski Electron sürümleri, bayat .part ve
+// Chromium önbellekleri AYRI AYRI, birbirinden habersiz kurallarla
+// sınırlanıyordu; hiçbiri "toplam disk kullanımı" üzerinden konuşmuyordu ve
+// kullanıcı ne kadar yer kapladığını göremiyordu. Tek kaynak burasıdır:
+// politika değişecekse YALNIZ bu nesne değişir.
+const DISK_POLITIKASI = {
+  gunlukAzamiBayt: 1024 * 1024,              // uygulama.log (1 MB)
+  bayatArtikMs: 2 * 3600 * 1000,             // yarım kalmış indirme (.part)
+  eskiSurumKorumaMs: 7 * 24 * 3600 * 1000,   // yeni kurulmuş Electron sürümü
+  onbellekAzamiBayt: 512 * 1024 * 1024,      // yeniden üretilebilir Chromium önbelleği
+  // YALNIZ yeniden üretilebilir klasörler. Oturum verisi (Local Storage,
+  // IndexedDB, Cookies, Session Storage, Service Worker) ASLA bu listede değil.
+  onbellekAdlari: [
+    'Cache', 'Code Cache', 'GPUCache', 'ShaderCache', 'GrShaderCache',
+    'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache',
+  ],
+};
+const GUNLUK_AZAMI_BAYT = DISK_POLITIKASI.gunlukAzamiBayt;
 const GUNLUK_IZIN = 0o600;               // yalnız sahibi okuyabilir
 
 function gl(mesaj) {
@@ -363,6 +381,10 @@ const TANI_PENCERE = process.argv.includes('--tani-pencere');
 
 const CEREZ_AKTAR = process.argv.includes('--cerez-aktar');
 const TANI = process.argv.includes('--tani');
+const DESTEK_BILGISI = process.argv.includes('--destek-bilgisi');
+// v3.113 — `--surum`: pencere AÇMADAN sürüm + yapım kaynağı yaz, çık.
+// Duman testinin ilk adımı: dosya çalışıyor mu, hangi sürüm, Xorg gerekmez.
+const SURUM_BILGISI = process.argv.includes('--surum');
 const AKTARMA_PORTU = Number(process.env.ARENA_AKTARMA_PORTU || 47711);
 
 // ---------------------------------------------------------------------------
@@ -386,154 +408,7 @@ const AKTARMA_PORTU = Number(process.env.ARENA_AKTARMA_PORTU || 47711);
 // GÜVENLİK: sha256 + minisign birlikte. Sürüm düşürme reddedilir. Yol içeren
 // dosya adı reddedilir (path traversal).
 // ---------------------------------------------------------------------------
-// Blake2b-512 — saf JavaScript (bağımlılık YOK)
-//
-// NEDEN: Electron'un Node sürümü BoringSSL tabanlıdır ve `blake2b512`
-// DESTEKLENMEZ ("Digest method not supported"). minisign imzası dosyanın
-// blake2b-512 özeti üzerinden atıldığı için, düz Node'da çalışan doğrulama
-// GERÇEK UYGULAMADA %100 başarısız oluyordu. Bu uygulama her iki ortamda da
-// aynı sonucu verir.
-//
-// Doğruluk: Node'un yerleşik blake2b512'si ile BİREBİR karşılaştırılarak
-// test edilir (bkz. testler/test-blake2b.js).
-const IVLO = new Uint32Array([
-  0xf3bcc908, 0x84caa73b, 0xfe94f82b, 0x5f1d36f1,
-  0xade682d1, 0x2b3e6c1f, 0xfb41bd6b, 0x137e2179,
-]);
-const IVHI = new Uint32Array([
-  0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-  0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-]);
-
-const SIGMA = [
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-  [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
-  [11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4],
-  [7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
-  [9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13],
-  [2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
-  [12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11],
-  [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
-  [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
-  [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-  [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
-];
-
-// v3.107 — HIZ: eski uygulama BigInt kullanıyordu; 114 MB'lık bir AppImage
-// özeti ~7 DAKİKA sürüyordu (ölçüldü: 0.27 MB/s). Güncelleme doğrulaması bu
-// yüzden donmuş gibi görünüyordu. Artık 64-bit işlemler 32-bit lo/hi çiftiyle,
-// çalışma alanı modül düzeyinde (blok başına ayırma yok) yapılır: ~5 MB/s,
-// yani aynı dosya ~20 sn. Sonuç, yerleşik blake2b512 ile BİREBİR aynıdır
-// (testler/test-blake2b.js karşılaştırır).
-const blakeDurum = new Uint32Array(32);
-const blakeMlo = new Uint32Array(16);
-const blakeMhi = new Uint32Array(16);
-
-function blakeEkle(a, b, xlo, xhi) {
-  let lo = blakeDurum[a * 2] + blakeDurum[b * 2];
-  let hi = blakeDurum[a * 2 + 1] + blakeDurum[b * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
-  lo = lo >>> 0; hi = hi >>> 0;
-  lo = lo + xlo; hi = hi + xhi + (lo > 0xffffffff ? 1 : 0);
-  blakeDurum[a * 2] = lo >>> 0; blakeDurum[a * 2 + 1] = hi >>> 0;
-}
-
-function blakeG(a, b, c, d, x, y) {
-  blakeEkle(a, b, blakeMlo[x], blakeMhi[x]);
-  // d = rotr64(d ^ a, 32) → lo/hi yer değiştirir
-  let dl = (blakeDurum[d * 2] ^ blakeDurum[a * 2]) >>> 0;
-  let dh = (blakeDurum[d * 2 + 1] ^ blakeDurum[a * 2 + 1]) >>> 0;
-  blakeDurum[d * 2] = dh; blakeDurum[d * 2 + 1] = dl;
-  // c = c + d
-  let lo = blakeDurum[c * 2] + blakeDurum[d * 2];
-  let hi = blakeDurum[c * 2 + 1] + blakeDurum[d * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
-  blakeDurum[c * 2] = lo >>> 0; blakeDurum[c * 2 + 1] = hi >>> 0;
-  // b = rotr64(b ^ c, 24)
-  let bl = (blakeDurum[b * 2] ^ blakeDurum[c * 2]) >>> 0;
-  let bh = (blakeDurum[b * 2 + 1] ^ blakeDurum[c * 2 + 1]) >>> 0;
-  blakeDurum[b * 2] = ((bl >>> 24) | (bh << 8)) >>> 0;
-  blakeDurum[b * 2 + 1] = ((bh >>> 24) | (bl << 8)) >>> 0;
-  blakeEkle(a, b, blakeMlo[y], blakeMhi[y]);
-  // d = rotr64(d ^ a, 16)
-  dl = (blakeDurum[d * 2] ^ blakeDurum[a * 2]) >>> 0;
-  dh = (blakeDurum[d * 2 + 1] ^ blakeDurum[a * 2 + 1]) >>> 0;
-  blakeDurum[d * 2] = ((dl >>> 16) | (dh << 16)) >>> 0;
-  blakeDurum[d * 2 + 1] = ((dh >>> 16) | (dl << 16)) >>> 0;
-  // c = c + d
-  lo = blakeDurum[c * 2] + blakeDurum[d * 2];
-  hi = blakeDurum[c * 2 + 1] + blakeDurum[d * 2 + 1] + (lo > 0xffffffff ? 1 : 0);
-  blakeDurum[c * 2] = lo >>> 0; blakeDurum[c * 2 + 1] = hi >>> 0;
-  // b = rotr64(b ^ c, 63) = rotl 1
-  bl = (blakeDurum[b * 2] ^ blakeDurum[c * 2]) >>> 0;
-  bh = (blakeDurum[b * 2 + 1] ^ blakeDurum[c * 2 + 1]) >>> 0;
-  blakeDurum[b * 2] = ((bl << 1) | (bh >>> 31)) >>> 0;
-  blakeDurum[b * 2 + 1] = ((bh << 1) | (bl >>> 31)) >>> 0;
-}
-
-// hlo/hhi: 8 kelime; konum: blok başlangıcı; son: son blok mu
-function blakeSikistir(hlo, hhi, tampon, konum, tlo, thi, son) {
-  for (let i = 0; i < 8; i++) {
-    blakeDurum[i * 2] = hlo[i]; blakeDurum[i * 2 + 1] = hhi[i];
-    blakeDurum[(i + 8) * 2] = IVLO[i]; blakeDurum[(i + 8) * 2 + 1] = IVHI[i];
-  }
-  blakeDurum[24] = (blakeDurum[24] ^ tlo) >>> 0;
-  blakeDurum[25] = (blakeDurum[25] ^ thi) >>> 0;
-  if (son) {
-    blakeDurum[28] = (blakeDurum[28] ^ 0xffffffff) >>> 0;
-    blakeDurum[29] = (blakeDurum[29] ^ 0xffffffff) >>> 0;
-  }
-  for (let i = 0; i < 16; i++) {
-    blakeMlo[i] = tampon.readUInt32LE(konum + i * 8);
-    blakeMhi[i] = tampon.readUInt32LE(konum + i * 8 + 4);
-  }
-  for (let tur = 0; tur < 12; tur++) {
-    const s = SIGMA[tur];
-    blakeG(0, 4, 8, 12, s[0], s[1]);
-    blakeG(1, 5, 9, 13, s[2], s[3]);
-    blakeG(2, 6, 10, 14, s[4], s[5]);
-    blakeG(3, 7, 11, 15, s[6], s[7]);
-    blakeG(0, 5, 10, 15, s[8], s[9]);
-    blakeG(1, 6, 11, 12, s[10], s[11]);
-    blakeG(2, 7, 8, 13, s[12], s[13]);
-    blakeG(3, 4, 9, 14, s[14], s[15]);
-  }
-  for (let i = 0; i < 8; i++) {
-    hlo[i] = (hlo[i] ^ blakeDurum[i * 2] ^ blakeDurum[(i + 8) * 2]) >>> 0;
-    hhi[i] = (hhi[i] ^ blakeDurum[i * 2 + 1] ^ blakeDurum[(i + 8) * 2 + 1]) >>> 0;
-  }
-}
-
-function blake2b512_saf(veri) {
-  const tampon = Buffer.isBuffer(veri) ? veri : Buffer.from(veri);
-  const hlo = new Uint32Array(8);
-  const hhi = new Uint32Array(8);
-  for (let i = 0; i < 8; i++) { hlo[i] = IVLO[i]; hhi[i] = IVHI[i]; }
-  hlo[0] ^= 0x01010040;   // çıktı 64 bayt, anahtar yok
-
-  const uzunluk = tampon.length;
-  let konum = 0;
-  let tlo = 0, thi = 0;
-  while (konum + 128 < uzunluk) {
-    const once = tlo; tlo = (tlo + 128) >>> 0;
-    if (tlo < once) thi = (thi + 1) >>> 0;
-    blakeSikistir(hlo, hhi, tampon, konum, tlo, thi, false);
-    konum += 128;
-  }
-  // son blok (0..128 bayt) — sıfırla doldurulur, sayaç = toplam uzunluk
-  const sonBlok = Buffer.alloc(128);
-  tampon.copy(sonBlok, 0, konum, uzunluk);
-  const kalan = uzunluk - konum;
-  const once = tlo; tlo = (tlo + kalan) >>> 0;
-  if (tlo < once) thi = (thi + 1) >>> 0;
-  blakeSikistir(hlo, hhi, sonBlok, 0, tlo, thi, true);
-
-  const c = Buffer.allocUnsafe(64);
-  for (let i = 0; i < 8; i++) {
-    c.writeUInt32LE(hlo[i], i * 8);
-    c.writeUInt32LE(hhi[i], i * 8 + 4);
-  }
-  return c;
-}
+// Blake2b-512 + minisign: tek kaynak = app/guncelleme-cekirdek.js (paketlenir).
 
 const ARENA_GENEL_ANAHTAR = 'RWS61huWEXZDBJxDKvFM0WHGTLo4Hd3Qb7s3ED8pzA9kPn3AJyLB5eQ+';   // paketleme sırasında doldurulur
 
@@ -621,104 +496,9 @@ function ayna_indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
   });
 }
 
-function surum_coz(metin) {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(String(metin || '').trim());
-  if (!m) return null;
-  return { major: +m[1], minor: +m[2], patch: +m[3], on: m[4] || '' };
-}
-
-// v3.111 — ÖN SÜRÜM SIRALAMASI (ölçülen hata): ön sürüm metni SÖZLÜKSEL
-// karşılaştırılıyordu → 'beta.10' < 'beta.2' sanılıyor ve yeni beta yayını
-// "eski" diye KURULMUYORDU (1.0.0-beta.2 vs 1.0.0-beta.10 → +1 döndü).
-// Semver kuralı: nokta parçaları; sayısal parça SAYI olarak, sayısal <
-// alfanümerik, eksik parça daha eskidir.
-function on_karsilastir(a, b) {
-  const ap = String(a).split('.');
-  const bp = String(b).split('.');
-  for (let i = 0; i < Math.max(ap.length, bp.length); i++) {
-    const x = ap[i], y = bp[i];
-    if (x === undefined) return -1;
-    if (y === undefined) return 1;
-    const xs = /^[0-9]+$/.test(x), ys = /^[0-9]+$/.test(y);
-    if (xs && ys) {
-      if (+x !== +y) return +x < +y ? -1 : 1;
-    } else if (xs !== ys) {
-      return xs ? -1 : 1;        // sayısal tanımlayıcı alfanümerikten ÖNCE
-    } else if (x !== y) {
-      return x < y ? -1 : 1;
-    }
-  }
-  return 0;
-}
-
-function surum_karsilastir(a, b) {
-  const x = surum_coz(a);
-  const y = surum_coz(b);
-  if (!x || !y) return null;
-  for (const k of ['major', 'minor', 'patch']) {
-    if (x[k] !== y[k]) return x[k] < y[k] ? -1 : 1;
-  }
-  if (x.on === y.on) return 0;
-  if (!x.on) return 1;      // sürüm (release) > ön sürüm
-  if (!y.on) return -1;
-  return on_karsilastir(x.on, y.on);
-}
-
-function guncelleme_karari(mevcut, manifest) {
-  if (!surum_coz(mevcut)) return { durum: 'gecersiz', neden: 'mevcut sürüm çözülemedi' };
-  if (!manifest || !manifest.surum) return { durum: 'gecersiz', neden: 'manifest yok' };
-  const c = surum_karsilastir(manifest.surum, mevcut);
-  if (c === null) return { durum: 'gecersiz', neden: 'sürüm karşılaştırılamadı' };
-  if (c > 0) return { durum: 'yeni', surum: manifest.surum };
-  if (c === 0) return { durum: 'ayni', surum: manifest.surum };
-  return { durum: 'eski', surum: manifest.surum };   // sürüm düşürme saldırısı
-}
-
-function minisign_dogrula(icerikTamponu, imzaMetni, genelAnahtarB64) {
-  try {
-    const satirlar = String(imzaMetni).split('\n').map((s) => s.trim()).filter(Boolean);
-    if (satirlar.length < 4) return { gecerli: false, neden: 'imza dosyası eksik satır' };
-
-    const imza = Buffer.from(satirlar[1], 'base64');
-    const guvenliSatir = satirlar[2];
-    const genelImza = Buffer.from(satirlar[3], 'base64');
-
-    if (imza.length !== 74) return { gecerli: false, neden: 'imza uzunluğu 74 değil' };
-    const algoritma = imza.slice(0, 2).toString();
-    if (algoritma !== 'ED') {
-      return { gecerli: false, neden: 'yalnız önceden özetlenmiş (ED) kabul edilir' };
-    }
-
-    const genel = Buffer.from(String(genelAnahtarB64).trim(), 'base64');
-    if (genel.length !== 42) return { gecerli: false, neden: 'genel anahtar uzunluğu 42 değil' };
-    if (imza.slice(2, 10).compare(genel.slice(2, 10)) !== 0) {
-      return { gecerli: false, neden: 'anahtar kimliği uyuşmuyor' };
-    }
-
-    const der = Buffer.concat([
-      Buffer.from('302a300506032b6570032100', 'hex'),
-      genel.slice(10),
-    ]);
-    const anahtar = crypto.createPublicKey({ key: der, format: 'der', type: 'spki' });
-
-    // 1) içerik imzası
-    // Electron blake2b512 DESTEKLEMEZ -> saf JS uygulama (asagida)
-    const ozet = blake2b512_saf(icerikTamponu);
-    if (!crypto.verify(null, ozet, anahtar, imza.slice(10))) {
-      return { gecerli: false, neden: 'içerik imzası GEÇERSİZ' };
-    }
-    // 2) genel imza (trusted comment'i korur)
-    const yorum = guvenliSatir.replace(/^trusted comment:\s*/, '');
-    const birlestir = Buffer.concat([imza.slice(10), Buffer.from(yorum, 'utf8')]);
-    if (!crypto.verify(null, birlestir, anahtar, genelImza)) {
-      return { gecerli: false, neden: 'genel imza GEÇERSİZ' };
-    }
-    return { gecerli: true, yorum: yorum };
-  } catch (e) {
-    return { gecerli: false, neden: 'istisna: ' + ((e && e.message) || e) };
-  }
-}
-
+// ---- semver + güncelleme doğrulama çekirdeği ----
+// Tek kaynak: app/guncelleme-cekirdek.js (+ app/surum.js, app/blake2b.js).
+const { surum_coz, surum_karsilastir, manifest_dogrula, guncelleme_karari, minisign_dogrula, blake2b512_saf } = require('./guncelleme-cekirdek.js');
 
 // ---------------------------------------------------------------------------
 // v3.61 — UZAK GUNCELLEME KAYNAGI (AYNA)
@@ -1059,12 +839,157 @@ function electron_eski_surumleri_temizle() {
       const yol = path.join(kok, ad);
       try {
         const yas = simdi - fs.statSync(yol).mtimeMs;
-        if (yas < 7 * 24 * 3600 * 1000) continue;
+        if (yas < DISK_POLITIKASI.eskiSurumKorumaMs) continue;
         fs.rmSync(yol, { recursive: true, force: true });
         gl('güncelleme: eski Electron sürümü silindi (' + ad + ')');
       } catch (e) { gl('güncelleme: eski sürüm silinemedi (' + ad + '): ' + ((e && e.message) || e)); }
     }
   } catch (e) { gl('güncelleme: sürüm temizliği: ' + ((e && e.message) || e)); }
+}
+
+// ---- disk ölçümü ve önbellek kotası (v3.113) ------------------------------
+// Bir yolun toplam baytını ölçer. Sembolik bağları İZLEMEZ (döngü güvenliği);
+// okunamayan girdiler 0 sayılır — rapor eksik olsa da çökmez.
+function diski_tart(yol) {
+  let toplam = 0;
+  let girdiler;
+  try { girdiler = fs.readdirSync(yol, { withFileTypes: true }); } catch { return 0; }
+  for (const g of girdiler) {
+    const tam = path.join(yol, g.name);
+    try {
+      if (g.isSymbolicLink()) continue;
+      if (g.isDirectory()) toplam += diski_tart(tam);
+      else toplam += fs.statSync(tam).size;
+    } catch { /* okunamayan girdi: 0 */ }
+  }
+  return toplam;
+}
+
+const MB = 1024 * 1024;
+function mb(bayt) { return (bayt / MB).toFixed(1) + ' MB'; }
+
+// Chromium'un yeniden üretilebilir önbellek klasörleri (userData altında).
+function onbellek_klasorleri() {
+  let kok;
+  try { kok = app.getPath('userData'); } catch { return []; }
+  return DISK_POLITIKASI.onbellekAdlari
+    .map((ad) => path.join(kok, ad))
+    .filter((yol) => { try { return fs.statSync(yol).isDirectory(); } catch { return false; } });
+}
+
+// Kullanıcıya/desteğe gösterilecek tek satırlık disk özeti.
+function disk_kullanim_raporu() {
+  const kalemler = [];
+  const ekle = (ad, yol) => {
+    const b = diski_tart(yol);
+    if (b > 0) kalemler.push({ ad, bayt: b });
+  };
+  try { ekle('günlük', path.dirname(GUNLUK_YOL || gunluk_dosyasi())); } catch { }
+  try { ekle('güncelleme', guncelleme_klasoru()); } catch { }
+  let onbellek = 0;
+  for (const yol of onbellek_klasorleri()) onbellek += diski_tart(yol);
+  if (onbellek > 0) kalemler.push({ ad: 'önbellek', bayt: onbellek });
+  const toplam = kalemler.reduce((t, k) => t + k.bayt, 0);
+  return {
+    toplam,
+    kalemler,
+    sinir: DISK_POLITIKASI.onbellekAzamiBayt,
+    metin: kalemler.length
+      ? kalemler.map((k) => k.ad + ' ' + mb(k.bayt)).join(', ') + ' (toplam ' + mb(toplam) + ')'
+      : 'kayıt yok',
+  };
+}
+
+// Kota aşıldıysa YALNIZ yeniden üretilebilir önbellekleri boşaltır.
+// Oturum/çerez verisine DOKUNMAZ (uygulama ayakta kalır, kullanıcı yeniden
+// giriş yapmak zorunda kalmaz). Silinemeyen girdi sessizce atlanır.
+function onbellek_kotasini_uygula() {
+  let onbellek = 0;
+  const klasorler = onbellek_klasorleri();
+  for (const yol of klasorler) onbellek += diski_tart(yol);
+  if (onbellek <= DISK_POLITIKASI.onbellekAzamiBayt) return { temizlendi: false, once: onbellek, sonra: onbellek };
+  gl('disk: önbellek kotası aşıldı (' + mb(onbellek) + ' > ' + mb(DISK_POLITIKASI.onbellekAzamiBayt) + '), boşaltılıyor');
+  for (const yol of klasorler) {
+    let girdiler;
+    try { girdiler = fs.readdirSync(yol, { withFileTypes: true }); } catch { continue; }
+    for (const g of girdiler) {
+      try { fs.rmSync(path.join(yol, g.name), { recursive: true, force: true }); } catch { }
+    }
+  }
+  let sonra = 0;
+  for (const yol of klasorler) sonra += diski_tart(yol);
+  gl('disk: önbellek boşaltıldı (' + mb(onbellek) + ' → ' + mb(sonra) + ')');
+  return { temizlendi: true, once: onbellek, sonra };
+}
+
+// Kullanıcıya dönük: tek disk özeti (pano + bildirim). Menüden çağrılır.
+function disk_kullanimini_goster() {
+  const r = disk_kullanim_raporu();
+  const metin = 'disk: ' + r.metin + '\nönbellek kotası: ' + mb(r.sinir);
+  gl('disk: rapor istendi — ' + r.metin);
+  try {
+    clipboard.writeText('Arena AI disk kullanımı\n' + metin);
+    dialog_yerine_bildirim('Disk kullanımı (panoya kopyalandı)', metin);
+  } catch (e) { gl('disk: rapor gösterilemedi: ' + ((e && e.message) || e)); }
+  return r;
+}
+
+// TÜM retention kurallarını ŞİMDİ uygular (kullanıcı "yer aç" dediğinde).
+// Kural kümesi tek yerde tanımlı: DISK_POLITIKASI. Silinenler:
+//   * bayat .part artıkları
+//   * KULLAN'daki sürüm ve bir önceki DIŞINDAKİ eski Electron sürümleri
+//   * kotayı aşan yeniden üretilebilir önbellek
+// Oturum/çerez verisi, imzalı güncelleme manifesti ve kurulu AppImage KORUNUR.
+function disk_temizligi_calistir() {
+  const once = disk_kullanim_raporu().toplam;
+  const hatalar = [];
+  const dene = (ad, fn) => { try { fn(); } catch (e) { hatalar.push(ad + ': ' + ((e && e.message) || e)); } };
+  dene('bayat .part', () => guncelleme_bayak_artik_temizle());
+  dene('eski Electron sürümleri', () => electron_eski_surumleri_temizle());
+  let onbellek = { temizlendi: false };
+  dene('önbellek kotası', () => { onbellek = onbellek_kotasini_uygula(); });
+  const sonra = disk_kullanim_raporu().toplam;
+  const kazanilan = Math.max(0, once - sonra);
+  const sonuc = { once, sonra, kazanilan, onbellek: !!onbellek.temizlendi, hatalar };
+  gl('disk: temizlik çalıştırıldı — ' + mb(once) + ' → ' + mb(sonra) +
+    ' (kazanılan ' + mb(kazanilan) + (sonuc.onbellek ? ', önbellek boşaltıldı' : '') + ')');
+  return sonuc;
+}
+
+// Menü eylemi: temizle + sonucu kullanıcıya söyle (sessiz kalma yok).
+function disk_temizle_ve_bildir() {
+  const r = disk_temizligi_calistir();
+  const govde = r.kazanilan > 0
+    ? mb(r.kazanilan) + ' boşaltıldı. Şimdi: ' + mb(r.sonra)
+    : 'Silinecek bir şey yok (kullanım: ' + mb(r.sonra) + ').';
+  dialog_yerine_bildirim('Disk temizliği', govde + (r.hatalar.length ? ' — ' + r.hatalar.join('; ') : ''));
+  return r;
+}
+
+
+// Yarım kalmış güncelleme artıklarını (.part) temizler.
+// v3.112 disk ön denetimi normal yolda .part bırakmıyor; ama çökme/kill -9/
+// güç kesintisi hâlâ bırakabilir. Yalnız .part uzantılı, 2 saatten eski
+// girdiler silinir (aktif indirme mtime'ı güncel tutar).
+function guncelleme_bayak_artik_temizle() {
+  const simdi = Date.now();
+  const enEskiMs = DISK_POLITIKASI.bayatArtikMs;
+  const temizleKlasor = (kok) => {
+    let girdiler;
+    try { girdiler = fs.readdirSync(kok, { withFileTypes: true }); } catch { return; }
+    for (const g of girdiler) {
+      if (!g.name.endsWith('.part')) continue;
+      const yol = path.join(kok, g.name);
+      try {
+        const st = fs.lstatSync(yol);
+        if (simdi - st.mtimeMs < enEskiMs) continue;
+        fs.rmSync(yol, { recursive: true, force: true });
+        gl('güncelleme: bayat .part temizlendi (' + g.name + ')');
+      } catch (e) { gl('güncelleme: bayat .part silinemedi (' + g.name + '): ' + ((e && e.message) || e)); }
+    }
+  };
+  try { temizleKlasor(guncelleme_klasoru()); } catch { }
+  try { temizleKlasor(electron_calisma_koku()); } catch { }
 }
 
 // Küçük bir metin dosyasını HTTPS ile indirir (yönlendirme takibi + sınır).
@@ -1249,149 +1174,21 @@ function ayna_indir(dosyaId, hedefYol, ilerleme, _yonSayisi) {
   });
 }
 
-function manifest_dogrula(ham) {
-  if (!ham || typeof ham !== 'object') return { gecerli: false, neden: 'manifest nesne değil' };
-  if (typeof ham.surum !== 'string' || !surum_coz(ham.surum)) {
-    return { gecerli: false, neden: 'surum geçersiz' };
-  }
-  if (typeof ham.dosya !== 'string' || !ham.dosya) {
-    return { gecerli: false, neden: 'dosya adı yok' };
-  }
-  if (/[/\\]|\.\./.test(ham.dosya)) {
-    return { gecerli: false, neden: 'dosya adında yol var (path traversal)' };
-  }
-  if (typeof ham.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(ham.sha256)) {
-    return { gecerli: false, neden: 'sha256 geçersiz' };
-  }
-  return { gecerli: true };
-}
 
-function guncelleme_kaynagi_oku(klasor) {
-  try {
-    const manifestYolu = path.join(klasor, 'guncelleme.json');
-    const imzaYolu = manifestYolu + '.minisig';
-    // v3.109 — ÖLÇÜLDÜ (kullanıcı ekranı, 3.108.0): klasör VAR ve içinde
-    // Electron zip'leri varken günlük "yerel klasör yok" diyordu — durum:'yok'
-    // her halde aynı cümleyi kuruyordu. Artık klasörün gerçek hâli yazılır.
-    if (!fs.existsSync(manifestYolu)) {
-      const klasorVar = fs.existsSync(klasor);
-      let icerik = '';
-      if (klasorVar) {
-        try {
-          const adlar = fs.readdirSync(klasor).filter((a) => !a.startsWith('.'));
-          if (adlar.length) icerik = ' — içeride: ' + adlar.slice(0, 4).join(', ') + (adlar.length > 4 ? ' (+' + (adlar.length - 4) + ')' : '');
-        } catch { }
-      }
-      return { durum: 'yok', neden: klasorVar ? ('klasör VAR ama imzalı guncelleme.json yok' + icerik) : 'klasör yok: guncelleme.json bulunamadı' };
-    }
-    if (!fs.existsSync(imzaYolu)) return { durum: 'yok', neden: 'manifest var ama imzası (guncelleme.json.minisig) yok' };
+// ---- güncelleme G/Ç katmanı (tek kaynak: app/guncelleme-io.js) -----------
+// guncelleme_kaynagi_oku    : imzalı manifesti okur (durum: var/yok/hata)
+// guncelleme_paketi_hazirla : .part'a kopyalar, sha256 + minisign + sürüm
+// guncelleme_atomik_yerlestir: ÖNCE .bak, SONRA rename; hata olursa geri al
+// paketlenir (Dockerfile COPY + paketle.sh) — Electron'a bağımlı DEĞİL.
+const {
+  guncelleme_kaynagi_oku,
+  guncelleme_paketi_hazirla,
+  guncelleme_atomik_yerlestir,
+  genel_anahtar_ayarla: guncelleme_anahtarini_ayarla,
+} = require('./guncelleme-io.js');
+// Gömülü anahtar TEK yerde (yukarıdaki const) durur; modül kopya taşımaz.
+try { guncelleme_anahtarini_ayarla(ARENA_GENEL_ANAHTAR); } catch { }
 
-    // v3.59 — TOCTOU: manifest DAHA ÖNCE iki kez okunuyordu — bir kez JSON.parse
-    // için, bir kez imza doğrulaması için. Arada dosya değiştirilirse İMZALANAN
-    // BAYTLAR ile KULLANILAN VERİ farklı olur. Artık TEK okuma: aynı tampon hem
-    // imzaya hem JSON'a gider.
-    const manifestTamponu = fs.readFileSync(manifestYolu);
-    const ham = manifestTamponu.toString('utf8');
-    const nesne = JSON.parse(ham);          // istisna aşağıda yakalanır
-
-    // Manifestin KENDİSİ de imzalı olmalı: imza, dosyadaki BAYTLAR üzerinden.
-    const imzaMetni = fs.readFileSync(imzaYolu, 'utf8');
-    const im = minisign_dogrula(manifestTamponu, imzaMetni, ARENA_GENEL_ANAHTAR);
-    if (!im.gecerli) return { durum: 'hata', neden: 'manifest imzası: ' + im.neden };
-
-    const md = manifest_dogrula(nesne);
-    if (!md.gecerli) return { durum: 'hata', neden: 'manifest geçersiz: ' + md.neden };
-
-    return { durum: 'var', manifest: nesne, manifestYolu, imzaYolu };
-  } catch (e) {
-    return { durum: 'hata', neden: 'kaynak okunamadı: ' + ((e && e.message) || e) };
-  }
-}
-
-// Paketi .part'a kopyala, doğrula. ATOMİK YERLEŞTİRME YAPMAZ.
-function guncelleme_paketi_hazirla(kaynak, manifest, hedefKlasor, genelAnahtar) {
-  // genelAnahtar yalnız --selftest içinde verilir (geçici test anahtarı).
-  // Üretimde her zaman gömülü anahtar kullanılır.
-  const anahtar = genelAnahtar || ARENA_GENEL_ANAHTAR;
-  try {
-    const kaynakDosya = path.join(kaynak, manifest.dosya);
-    if (!fs.existsSync(kaynakDosya)) {
-      return { basarili: false, neden: 'paket dosyası yok: ' + manifest.dosya };
-    }
-    const imzaDosya = kaynakDosya + '.minisig';
-    if (!fs.existsSync(imzaDosya)) {
-      return { basarili: false, neden: 'paket imzası yok (.minisig)' };
-    }
-
-    const gecici = path.join(hedefKlasor, manifest.dosya + '.part');
-    fs.mkdirSync(hedefKlasor, { recursive: true, mode: 0o700 });
-
-    // v3.112 — ÖN DENETİM: disk doluysa kopya yarıda kalıp "ENOSPC" gibi
-    // anlaşılmaz bir hata veriyordu (ölçüldü: kaos testinde temizleniyordu ama
-    // kullanıcıya neden gösterilmiyordu). Gereken yer = paket boyu + AppImage
-    // yedeği (atomik yerleştirme hedefi .bak'a taşır) + %10 pay.
-    try {
-      const st = fs.statfsSync ? fs.statfsSync(hedefKlasor) : null;
-      if (st) {
-        const bosBayt = Number(st.bavail) * Number(st.bsize);
-        const paketBayt = fs.statSync(kaynakDosya).size;
-        let kuruluBayt = 0;
-        try { kuruluBayt = fs.statSync(hedefKlasor + '/ArenaAI-x86_64.AppImage').size; } catch { }
-        const gerekli = Math.ceil((paketBayt + kuruluBayt) * 1.1);
-        if (bosBayt < gerekli) {
-          return { basarili: false,
-            neden: 'disk yetersiz: ' + Math.round(gerekli / 1048576) + ' MB gerekli, ' +
-              Math.round(bosBayt / 1048576) + ' MB boş (' + hedefKlasor + ')' };
-        }
-      }
-    } catch { /* statfs yoksa/başarısızsa denetim atlanır, kopya yine denenir */ }
-
-    fs.copyFileSync(kaynakDosya, gecici);
-
-    const icerik = fs.readFileSync(gecici);
-
-    // 1) sha256
-    const sha = crypto.createHash('sha256').update(icerik).digest('hex');
-    if (sha !== manifest.sha256) {
-      try { fs.unlinkSync(gecici); } catch { }
-      return { basarili: false, neden: 'sha256 UYUŞMUYOR' };
-    }
-
-    // 2) minisign
-    const im = minisign_dogrula(icerik, fs.readFileSync(imzaDosya, 'utf8'), anahtar);
-    if (!im.gecerli) {
-      try { fs.unlinkSync(gecici); } catch { }
-      return { basarili: false, neden: 'imza: ' + im.neden };
-    }
-
-    // 3) imzalı yorumdaki sürüm ile manifest sürümü aynı mı?
-    const m = /surum:([0-9A-Za-z.+-]+)/.exec(im.yorum || '');
-    if (m && surum_coz(m[1]) && m[1] !== manifest.surum) {
-      try { fs.unlinkSync(gecici); } catch { }
-      return { basarili: false, neden: 'imzalı sürüm (' + m[1] + ') manifest sürümüyle (' + manifest.surum + ') uyuşmuyor' };
-    }
-
-    return { basarili: true, gecici, icerikBoyu: icerik.length, imzaYorumu: im.yorum };
-  } catch (e) {
-    return { basarili: false, neden: 'hazırlama: ' + ((e && e.message) || e) };
-  }
-}
-
-// Atomik yerleştirme: ÖNCE .bak, SONRA rename. Hata olursa geri al.
-function guncelleme_atomik_yerlestir(gecici, hedef) {
-  const yedek = hedef + '.bak';
-  try {
-    if (fs.existsSync(hedef)) fs.renameSync(hedef, yedek);
-    fs.renameSync(gecici, hedef);
-    fs.chmodSync(hedef, 0o755);
-    return { basarili: true, yedek };
-  } catch (e) {
-    try {
-      if (!fs.existsSync(hedef) && fs.existsSync(yedek)) fs.renameSync(yedek, hedef);
-    } catch { }
-    return { basarili: false, neden: 'yerleştirme: ' + ((e && e.message) || e) };
-  }
-}
 
 // Çalışan AppImage'ın yolu (AppImage runtime sağlar). Yoksa null.
 function guncelleme_hedef_dosya() {
@@ -2243,6 +2040,10 @@ function cekmece_menusu() {
         });
       } },
     { type: 'separator' },
+    { label: 'Destek bilgilerini kopyala', click: () => destek_bilgilerini_kopyala() },
+    { label: 'Disk kullanımı', click: () => disk_kullanimini_goster() },
+    { label: 'Diski şimdi temizle', click: () => disk_temizle_ve_bildir() },
+    { type: 'separator' },
     { label: 'Çıkış', click: cikis },
   ]);
 }
@@ -2394,6 +2195,37 @@ function yakinlastir(yon) {
   } catch (e) { gl('yakınlaştırma hatası: ' + ((e && e.message) || e)); }
 }
 
+function destek_bilgisi_metni() {
+  const satirlar = [];
+  satirlar.push('Arena AI destek bilgisi');
+  satirlar.push('sürüm: ' + app.getVersion());
+  satirlar.push('electron: ' + (process.versions.electron || '?'));
+  satirlar.push('chrome: ' + (process.versions.chrome || '?'));
+  satirlar.push('platform: ' + process.platform + ' ' + process.arch + ' (' + os.release() + ')');
+  satirlar.push('masaüstü: ' + (process.env.XDG_CURRENT_DESKTOP || process.env.DESKTOP_SESSION || '?') +
+    ' / ' + (process.env.XDG_SESSION_TYPE || '?'));
+  satirlar.push('ekran: DISPLAY=' + (process.env.DISPLAY || '-') +
+    ' WAYLAND=' + (process.env.WAYLAND_DISPLAY || '-'));
+  satirlar.push('appimage: ' + (process.env.APPIMAGE || process.execPath || '?'));
+  satirlar.push('kaynak: ' + (process.env.ARENA_KAYNAK_ID || '(gömülü değil)'));
+  satirlar.push('veri: ' + app.getPath('userData'));
+  satirlar.push('günlük: ' + (GUNLUK_YOL || gunluk_dosyasi()));
+  satirlar.push('güncelleme: ' + (GUNCELLEME_DURUM && GUNCELLEME_DURUM.durum ? GUNCELLEME_DURUM.durum : '?'));
+  try { satirlar.push('disk: ' + disk_kullanim_raporu().metin); } catch { }
+  return satirlar.join('\n');
+}
+
+function destek_bilgilerini_kopyala() {
+  const metin = destek_bilgisi_metni();
+  try {
+    clipboard.writeText(metin);
+    gl('destek bilgileri panoya kopyalandı');
+    try { dialog_yerine_bildirim('Destek bilgileri kopyalandı', 'Sürüm, günlük yolu ve ortam özeti panoya alındı.'); } catch { }
+  } catch (e) {
+    gl('destek bilgileri kopyalanamadı: ' + ((e && e.message) || e));
+  }
+}
+
 function uygulama_menusu() {
   // Menü çubuğu gizli olsa da kısayolların çalışması için bir menü tanımlıyoruz.
   return Menu.buildFromTemplate([
@@ -2495,6 +2327,10 @@ function uygulama_menusu() {
             }
           } },
         { type: 'separator' },
+        { label: 'Destek bilgilerini kopyala', click: () => destek_bilgilerini_kopyala() },
+        { label: 'Disk kullanımı', click: () => disk_kullanimini_goster() },
+        { label: 'Diski şimdi temizle', click: () => disk_temizle_ve_bildir() },
+        { type: 'separator' },
         { label: 'Arena.ai sitesini aç', click: () => harici_ac(URL_HEDEF, 'menü: yardım') },
       ] },
   ]);
@@ -2537,6 +2373,24 @@ function cikis() {
 // ---------------------------------------------------------------------------
 // Çekmece simgesi
 // ---------------------------------------------------------------------------
+function cekmece_kurulum_ipucu_goster() {
+  try {
+    if (SELFTEST || TANI || TANI_MENU || TANI_AKIS || TANI_GIRIS || TANI_PENCERE) return;
+    const masaustu = String(process.env.XDG_CURRENT_DESKTOP || process.env.DESKTOP_SESSION || '').toLowerCase();
+    const gnome = /gnome/.test(masaustu);
+    const isaret = path.join(app.getPath('userData'), '.cekmece-ipucu-gosterildi');
+    const eskiIsaret = path.join(app.getPath('userData'), '.cekmece-gnome-ipucu-gosterildi');
+    if (fs.existsSync(isaret) || fs.existsSync(eskiIsaret)) return;
+    fs.mkdirSync(path.dirname(isaret), { recursive: true });
+    fs.writeFileSync(isaret, new Date().toISOString() + '\n', { mode: 0o600 });
+    const mesaj = gnome
+      ? 'GNOME için libayatana-appindicator3-1 ve AppIndicator eklentisi gerekebilir. Menüden "Destek bilgilerini kopyala" ile tanı gönderebilirsiniz.'
+      : 'Sistem tepsisi desteklenmiyor olabilir. libayatana-appindicator3-1 kurulu mu ve masaüstü tepsisi etkin mi denetleyin. Menüden "Destek bilgilerini kopyala" ile tanı gönderebilirsiniz.';
+    dialog_yerine_bildirim('Sistem çekmecesi görünmeyebilir', mesaj);
+    gl('çekmece ipucu: gösterildi (gnome=' + gnome + ', masaustu=' + (masaustu || '?') + ')');
+  } catch (e) { gl('çekmece ipucu atlandı: ' + ((e && e.message) || e)); }
+}
+
 function cekmece_olustur() {
   let simge = null;
 
@@ -2564,6 +2418,7 @@ function cekmece_olustur() {
     // Artık uygulama çalışmaya devam eder; pencere normal açılır.
     gl('ÇEKMECE OLUŞTURULAMADI: ' + ((e && e.message) || e));
     cekmece = null;
+    cekmece_kurulum_ipucu_goster();
     return;
   }
 
@@ -3160,6 +3015,63 @@ app.on('child-process-gone', (_e, ayrinti) => {
   try { gl('alt süreç sonlandı: ' + JSON.stringify(ayrinti)); } catch { }
 });
 
+// ---------------------------------------------------------------------------
+// v3.113 — YANIT VERMEYEN PENCERE (unresponsive) KURTARMASI
+//
+// ÖLÇÜLEN BOŞLUK: `render-process-gone` (süreç ÖLDÜ) ele alınıyordu ama
+// `unresponsive` (süreç YAŞIYOR, arayüz dondu — ağır sayfa, takılan WebGL,
+// kilitlenmiş JS) hiç dinlenmiyordu. Kullanıcı donmuş pencereye bakıp
+// uygulamayı öldürüyordu; günlükte tek satır iz yoktu.
+//
+// Kural: donma bildirilir, BEKLENİR (kullanıcı formu dolduruyor olabilir),
+// süre dolarsa BİR kez yeniden yüklenir. Sonsuz döngü koruması çökme
+// kurtarmasıyla ORTAK bütçeyi kullanır (60 sn / 3 kurtarma). Pencere yeniden
+// yanıt verirse zamanlayıcı iptal edilir — gereksiz yenileme olmaz.
+const YANITSIZ_BEKLEME_MS = 30000;
+
+function pencere_yanit_izle(w) {
+  try {
+    if (!w || typeof w.on !== 'function') return;
+    const wc = w.webContents || null;
+    let zamanlayici = null;
+    const iptal = () => { if (zamanlayici) { clearTimeout(zamanlayici); zamanlayici = null; return true; } return false; };
+
+    w.on('unresponsive', () => {
+      gl('pencere YANIT VERMİYOR (unresponsive) — ' + Math.max(1, Math.round(YANITSIZ_BEKLEME_MS / 1000)) + ' sn sonra kurtarma denenecek');
+      if (zamanlayici) return;   // ikinci bildirim/zamanlayıcı yok
+      try {
+        dialog_yerine_bildirim('Arena AI yanıt vermiyor',
+          'Sayfa yanıt vermiyor. ' + Math.max(1, Math.round(YANITSIZ_BEKLEME_MS / 1000)) +
+          ' saniye içinde düzelmezse sayfa otomatik yenilenecek.');
+      } catch { }
+      zamanlayici = setTimeout(() => {
+        zamanlayici = null;
+        if (!cokme_kurtarilabilir_mi()) {
+          gl('yanıtsız pencere: kurtarma SINIRI aşıldı — otomatik yenileme YOK (döngü koruması)');
+          try {
+            dialog_yerine_bildirim('Arena AI yanıt vermiyor',
+              'Sayfa hâlâ yanıt vermiyor. Menüden "Yenile"yi deneyin; sorun sürerse uygulamayı yeniden başlatın.');
+          } catch { }
+          return;
+        }
+        COKME_KAYITLARI.push(Date.now());
+        gl('yanıtsız pencere: yeniden yükleniyor (kurtarma ' + COKME_KAYITLARI.length + '/' + COKME_KURTARMA_SINIRI + ')');
+        try {
+          if (wc && typeof wc.isDestroyed === 'function' && wc.isDestroyed()) return;
+          if (wc) wc.reload();
+          pencereyi_gorunur_yap(w);
+        } catch (e) { gl('yanıtsız pencere: yenileme hatası: ' + ((e && e.message) || e)); }
+      }, YANITSIZ_BEKLEME_MS);
+      try { if (zamanlayici && typeof zamanlayici.unref === 'function') zamanlayici.unref(); } catch { }
+    });
+
+    w.on('responsive', () => {
+      if (iptal()) gl('pencere yeniden yanıt veriyor (responsive) — otomatik yenileme İPTAL');
+    });
+    w.on('closed', () => { iptal(); });
+  } catch (e) { gl('pencere yanıt izleme kurulamadı: ' + ((e && e.message) || e)); }
+}
+
 // v3.50 — BULUNAN AÇIK: kurtarma SINIRSIZDI. Renderer'ı düşüren bir sayfa
 // sonsuz çökme→yükle→çökme döngüsü kuruyor, CPU %100'de kalıyordu.
 // Artık 60 sn'de EN ÇOK 3 kurtarma; sonra açıklayıcı sayfa ve DURMA.
@@ -3655,6 +3567,7 @@ function giris_penceresi_ac(adres) {
     // Her durumda gorunur olsun (ana penceredeki gibi emniyet kemeri)
     // v3.44: çıplak 'ready-to-show' DEĞİL — olay gelmezse 1.5 sn'de görünür
     gorunurluk_emniyeti_kur(giris_penceresi);
+    pencere_yanit_izle(giris_penceresi);
     setTimeout(() => { try { if (giris_penceresi && !giris_penceresi.isDestroyed() && !giris_penceresi.isVisible()) giris_penceresi.show(); } catch { } }, 1500);
 
     // Google reddi: giriş penceresini kapat, Türkçe yardım penceresini aç
@@ -3890,6 +3803,7 @@ function pencere_olustur() {
   // v3.44: emniyet kemeri artık ORTAK fonksiyon — alt/giriş/yardım pencereleriyle
   // aynı kod yolu. (Önceden yalnız burada vardı; diğerleri çıplak bekliyordu.)
   gorunurluk_emniyeti_kur(pencere);
+  pencere_yanit_izle(pencere);
 
   // -------------------------------------------------------------------------
   // Kapatma davranışı: pencere kapanınca uygulama kapanmaz → çekmeceye küçülür
@@ -4202,6 +4116,22 @@ function tani_calistir() {
 
 if (TANI) {
   app.whenReady().then(tani_calistir);
+
+} else if (SURUM_BILGISI) {
+  // Pencere yok, whenReady beklemez: ekransız/uzak kabukta da çalışır.
+  try {
+    console.log('arena-ai ' + app.getVersion());
+    console.log('electron ' + (process.versions.electron || '?') + ' / chrome ' + (process.versions.chrome || '?'));
+    console.log('kaynak ' + (process.env.ARENA_KAYNAK_ID || '(gömülü değil)'));
+    console.log('platform ' + process.platform + ' ' + process.arch);
+  } catch (e) { console.log('sürüm okunamadı: ' + ((e && e.message) || e)); }
+  app.exit(0);
+
+} else if (DESTEK_BILGISI) {
+  app.whenReady().then(() => {
+    try { console.log(destek_bilgisi_metni()); } catch (e) { console.log('destek bilgisi üretilemedi: ' + ((e && e.message) || e)); }
+    app.exit(0);
+  });
 
 } else if (TANI_MENU) {
   app.whenReady().then(async () => {
@@ -4860,7 +4790,12 @@ try {
 
   // v3.112 — eski çalışma zamanı sürümlerini süpür (açılış yolunu
   // yavaşlatmasın diye 20 sn sonra; KULLAN işareti yoksa hiçbir şey silinmez).
-  setTimeout(() => { try { electron_eski_surumleri_temizle(); } catch { } }, 20000).unref();
+  setTimeout(() => {
+    try { electron_eski_surumleri_temizle(); } catch { }
+    try { guncelleme_bayak_artik_temizle(); } catch { }
+    // v3.113 — TEK kota politikası: yeniden üretilebilir önbellek sınırı.
+    try { onbellek_kotasini_uygula(); } catch { }
+  }, 20000).unref();
 
   // Pencere olusturma HIC sessiz kalmamali: bir adim hata verse bile
   // elde ne varsa gosterilir ve gunluge yazilir.

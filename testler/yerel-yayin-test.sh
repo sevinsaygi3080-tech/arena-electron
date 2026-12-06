@@ -49,7 +49,8 @@ const path = require('node:path');
 const akis = require(path.resolve('guncelleme/akis.js'));
 const genel = fs.readFileSync('anahtarlar/arena-ai.pub', 'utf8').trim().split('\n')[1].trim();
 const depo = process.argv[2];
-const k = akis.kaynagi_oku(depo);
+const k = akis.kaynagi_oku(depo, genel);   // manifest imzası da doğrulanır (v3.113)
+
 if (k.durum !== 'var') { console.log('RED:' + (k.neden || k.durum)); process.exit(1); }
 const hedef = path.join(depo, '..', 'hedef');
 fs.mkdirSync(hedef, { recursive: true });

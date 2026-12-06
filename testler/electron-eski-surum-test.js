@@ -17,26 +17,47 @@ function kontrol(ad, kosul, ek) {
 
 console.log('=== ESKİ ELECTRON SÜRÜM TEMİZLİĞİ TESTİ ===');
 
-// İşlevi ve bağımlılıklarını GERÇEK kaynaktan (app/main.js) ayıkla
+// İşlevi ve bağımlılıklarını GERÇEK kaynaktan (app/main.js + app/surum.js) ayıkla
 const main = fs.readFileSync(path.join(__dirname, '..', 'app', 'main.js'), 'utf8');
-function ayikla(ad) {
-  const b = main.indexOf('function ' + ad + '(');
+const surumSrc = fs.readFileSync(path.join(__dirname, '..', 'app', 'surum.js'), 'utf8');
+function ayiklaKaynak(src, ad) {
+  const b = src.indexOf('function ' + ad + '(');
   if (b < 0) return null;
   let d = 0;
-  for (let j = main.indexOf('{', b); j < main.length; j++) {
-    if (main[j] === '{') d++;
-    else if (main[j] === '}') { d--; if (d === 0) return main.slice(b, j + 1); }
+  for (let j = src.indexOf('{', b); j < src.length; j++) {
+    if (src[j] === '{') d++;
+    else if (src[j] === '}') { d--; if (d === 0) return src.slice(b, j + 1); }
   }
   return null;
 }
+function ayikla(ad) { return ayiklaKaynak(main, ad) || ayiklaKaynak(surumSrc, ad); }
+// v3.113 — eşikler artık DISK_POLITIKASI'ndan okunuyor; nesne GERÇEK
+// kaynaktan alınır (test kendi sabitini uydurmaz).
+let politikaKaynak = null;
+{
+  const b = main.indexOf('const DISK_POLITIKASI = {');
+  if (b >= 0) {
+    let d = 0;
+    for (let j = main.indexOf('{', b); j < main.length; j++) {
+      if (main[j] === '{') d++;
+      else if (main[j] === '}') { d--; if (d === 0) { politikaKaynak = main.slice(b, j + 1); break; } }
+    }
+  }
+}
+if (!politikaKaynak) {
+  console.log('  ✘ DISK_POLITIKASI bulunamadı (retention tek kaynak değil)');
+  process.exit(1);
+}
 const kod = [
-  ayikla('surum_karsilastir'),
-  ayikla('surum_coz'),
-  ayikla('on_karsilastir'),
+  politikaKaynak,
+  ayiklaKaynak(surumSrc, 'surum_coz'),
+  ayiklaKaynak(surumSrc, 'on_karsilastir'),
+  ayiklaKaynak(surumSrc, 'surum_karsilastir'),
   'function guncelleme_klasoru() { return process.env.ARENA_GUNCELLEME_KLASORU; }',
   ayikla('electron_calisma_koku'),
   ayikla('electron_eski_surumleri_temizle'),
-  'return { electron_eski_surumleri_temizle, electron_calisma_koku };',
+  ayikla('guncelleme_bayak_artik_temizle'),
+  'return { electron_eski_surumleri_temizle, guncelleme_bayak_artik_temizle, electron_calisma_koku };',
 ].join('\n');
 const api = new Function('fs', 'path', 'gl', kod)(fs, path, () => { });
 
@@ -126,6 +147,46 @@ function varMi(ad) { return fs.existsSync(path.join(kok, ad)); }
   let hata = null;
   try { api.electron_eski_surumleri_temizle(); } catch (e) { hata = e; }
   kontrol('dizin olmayan girdiler yok sayılır', hata === null && fs.existsSync(path.join(kok, 'notlar.txt')));
+}
+
+// --- 8) Bayat .part artıkları temizlenir (çökme/kill -9 sonrası) ---
+{
+  const gunc = process.env.ARENA_GUNCELLEME_KLASORU;
+  fs.mkdirSync(gunc, { recursive: true });
+  // eski .part dosya (>2 saat) → silinmeli
+  const eskiDosya = path.join(gunc, 'ArenaAI-x86_64.AppImage.part');
+  fs.writeFileSync(eskiDosya, 'yarim');
+  const eskiZaman = new Date(Date.now() - 3 * 3600 * 1000);
+  fs.utimesSync(eskiDosya, eskiZaman, eskiZaman);
+  // eski .part dizin (electron çıkarma kalıntısı) → silinmeli
+  const eskiDizin = path.join(kok, '45.11.0.part');
+  fs.mkdirSync(eskiDizin, { recursive: true });
+  fs.writeFileSync(path.join(eskiDizin, 'electron'), 'yarim');
+  fs.utimesSync(eskiDizin, eskiZaman, eskiZaman);
+  // taze .part (<2 saat) → aktif indirme olabilir, DOKUNULMAZ
+  const taze = path.join(gunc, 'taze.AppImage.part');
+  fs.writeFileSync(taze, 'indiriliyor');
+  // .part olmayan dosya → asla silinmez
+  const normal = path.join(gunc, 'guncelleme.json');
+  fs.writeFileSync(normal, '{}');
+  const normalEski = new Date(Date.now() - 30 * 24 * 3600 * 1000);
+  fs.utimesSync(normal, normalEski, normalEski);
+
+  api.guncelleme_bayak_artik_temizle();
+
+  kontrol('eski .part dosyası silindi', !fs.existsSync(eskiDosya));
+  kontrol('eski .part dizini silindi', !fs.existsSync(eskiDizin));
+  kontrol('taze .part korunur (aktif indirme olabilir)', fs.existsSync(taze));
+  kontrol('.part olmayan dosya dokunulmaz', fs.existsSync(normal));
+}
+
+// --- 9) Klasörler yokken çökmez ---
+{
+  process.env.ARENA_GUNCELLEME_KLASORU = path.join(T, 'yok-boyle-klasor');
+  let hata = null;
+  try { api.guncelleme_bayak_artik_temizle(); } catch (e) { hata = e; }
+  kontrol('klasör yokken çökmez', hata === null, hata && hata.message);
+  process.env.ARENA_GUNCELLEME_KLASORU = T;
 }
 
 fs.rmSync(T, { recursive: true, force: true });

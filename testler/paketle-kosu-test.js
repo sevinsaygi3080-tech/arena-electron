@@ -108,6 +108,24 @@ if (fs.existsSync(indirmeModulYolu)) {
   }
 }
 
+// surum.js (paketle.sh adım 1'de bunu kopyalar; semver tek kaynağı)
+const surumModulYolu = path.join(KOK, 'app', 'surum.js');
+if (fs.existsSync(surumModulYolu)) {
+  fs.copyFileSync(surumModulYolu, path.join(SRC, 'surum.js'));
+} else {
+  const suB = satirlar.findIndex((l) => l.includes("cat > \"$BUILD_CTX/surum.js\" <<'SURUMJS'"));
+  const suE = satirlar.findIndex((l, i) => i > suB && l === 'SURUMJS');
+  if (suB >= 0 && suE > suB) {
+    fs.writeFileSync(path.join(SRC, 'surum.js'), satirlar.slice(suB + 1, suE).join('\n'));
+  }
+}
+
+// blake2b.js / guncelleme-cekirdek.js / guncelleme-io.js (paketle.sh adım 1)
+for (const _ad of ['blake2b.js', 'guncelleme-cekirdek.js', 'guncelleme-io.js']) {
+  const _p = path.join(KOK, 'app', _ad);
+  if (fs.existsSync(_p)) fs.copyFileSync(_p, path.join(SRC, _ad));
+}
+
 // simge (gerçek dosya varsa kopyala, yoksa 1x1 PNG)
 const png = path.join(KOK, 'arena-ai.png');
 if (fs.existsSync(png)) fs.copyFileSync(png, path.join(SRC, 'arena-ai.png'));

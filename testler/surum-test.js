@@ -41,6 +41,50 @@ kk('yer tutucu değişimi paketle.sh İÇİNDE (ana betikte değil)', (() => {
 })());
 kk('sürüm değişimi başarısızsa paketleme DURUR', /surum\/anahtar yer tutucu degisimi basarisiz/.test(icerik));
 
+console.log('  --- 1b) sürüm tek-kaynak kilidi ---');
+// ÖLÇÜLEN BOŞLUK: BETIK_SURUM 3.112.0 iken app/package.json 3.99.0 kalmıştı.
+// Shipped AppImage doğruydu (yer tutucu __ARENA_SURUM__ paketlemede değişir),
+// ama yerel `electron app/` çalışması ve yeni katılan geliştirici yanlış
+// sürümü okuyordu; hiçbir kapı app/package.json'u denetlemiyordu.
+// Artık BETIK_SURUM tek gerçek: app/package.json ve CHANGELOG üst sürümü
+// onunla birebir eşit olmalı. Karşılaştırma sözlüksel DEĞİL, semver çekirdeğiyle.
+{
+  let appSurum = '';
+  try { appSurum = JSON.parse(fs.readFileSync(path.join(KOK, 'app', 'package.json'), 'utf8')).version || ''; } catch {}
+  const changelog = fs.readFileSync(path.join(KOK, 'CHANGELOG.md'), 'utf8');
+  const enUst = (changelog.match(/^## \[([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\]/m) || [, ''])[1] || '';
+  let karsilastir = null;
+  try { karsilastir = require(path.join(KOK, 'guncelleme', 'cekirdek.js')).surum_karsilastir; } catch {}
+  const esit = (a, b) => !!a && !!b && (karsilastir ? karsilastir(a, b) === 0 : a === b);
+  kk('app/package.json sürümü BETIK_SURUM ile eşit (' + vs + ')', esit(appSurum, vs), 'app=' + appSurum + ' betik=' + vs);
+  kk('CHANGELOG en üst sürümü BETIK_SURUM ile eşit (' + vs + ')', esit(enUst, vs), 'changelog=' + enUst + ' betik=' + vs);
+  if (karsilastir) {
+    kk('semver çekirdeği beta.10 > beta.2 doğrular (sözlüksel tuzak kapalı)',
+      karsilastir('3.0.0-beta.10', '3.0.0-beta.2') === 1 && karsilastir('3.0.0-beta.2', '3.0.0-beta.10') === -1);
+  }
+}
+
+console.log('  --- 1c) --surum: ekransız sürüm sorgusu (v3.113) ---');
+// Duman testinin ilk adımı: indirilen AppImage "çalışıyor mu, hangi sürüm".
+// Pencere açmamalı ve Xorg/DISPLAY beklememeli; bu yüzden whenReady ÇAĞIRMAZ.
+{
+  const app = fs.readFileSync(path.join(KOK, 'app', 'main.js'), 'utf8');
+  const b = app.indexOf("const SURUM_BILGISI = process.argv.includes('--surum');");
+  kk('--surum bayrağı tanımlı', b >= 0);
+  const br = app.indexOf('} else if (SURUM_BILGISI) {');
+  kk('--surum erken dalı var', br >= 0);
+  if (br >= 0) {
+    const son = app.indexOf('app.exit(0);', br);
+    const govde = son > br ? app.slice(br, son) : '';
+    // ÇAĞRI aranır, yorum değil: dalın içinde whenReady() çağrılmamalı.
+    kk('--surum dalı pencere/whenReady ÇAĞIRMAZ', govde !== '' && !/whenReady\s*\(/.test(govde));
+    kk('--surum dalı BrowserWindow açmaz', govde !== '' && !/new BrowserWindow/.test(govde));
+    kk('--surum sürümü app.getVersion() ile yazar', /app\.getVersion\(\)/.test(govde));
+    kk('--surum yapım kaynağını (ARENA_KAYNAK_ID) yazar', /ARENA_KAYNAK_ID/.test(govde));
+    kk('--surum 0 ile çıkar', son > br);
+  }
+}
+
 console.log('  --- 2) GERÇEK koşu: geçerli/geçersiz ---');
 function kos(surum) {
   try {

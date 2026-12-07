@@ -174,13 +174,30 @@ eklendi:
 * `uyumsuz` (1): ölçüm yapıldı ve sayfa beklenenden farklı → **GERÇEK** sinyal.
 * `ÖLÇÜLEMEDİ` (78): bot duvarı / 429 / 5xx / ağ hatası → site hakkında
   **bilgi yok**; "uyumlu" da "uyumsuz" da denmez.
-Kanarya 3 kez deneyip engel varsa tekrar dener; iş akışı yalnız **gerçek**
-uyumsuzlukta kırmızıya döner, ölçülemedi durumda `::warning::` + adım özeti
-yazar (görünür, sessiz değil). Ölçüm: `canary-test` **19/19** (yerel sunucu
-ile duvar/küçük sayfa/normal/500/ağ hatası senaryoları; çıkış kodları ve
-"SONUÇ-DURUM" ölçülür). Ayrıca kanaryanın kendi testi `hepsi.sh`'ye eklendi.
+Kanarya 3 kez deneyip engel varsa tekrar dener. Karar mantığı **betiğin
+içinde**: üç çıkış kodu (0 uyumlu / 1 uyumsuz / 78 ölçülemedi) + logda
+`::warning::`. İş akışı tek adım; GitHub'a özel çıktı/özet üretme ve YAML'da
+karar verme mekaniği yok.
+Ölçüm: `canary-test` **18/18** — sınıflandırma **saf bir fonksiyon**
+(`siniflandir`) olduğu için test ağsız, sunucusuz ve çocuk süreçsiz,
+0.3 saniyede koşar (duvar / küçük sayfa / 429 / 5xx / ağ hatası senaryoları
++ "engelli girdi asla 'uyumsuz' dönmez" güvencesi).
 
-**15. Çekirdek modülerleşti (saf dilim)** — `main.js` içindeki **çift kopyalar**
+**15. Basitleştirme: iki gereksiz katman kaldırıldı (taze göz)** —
+* **derle-kapisi.sh: `--yayin-kontrol` bayrağı GEREKSİZDİ.** İmzalama + depo
+  doğrulaması zaten test paketinde (`hepsi.sh` → `yerel-yayin-test.sh`) ve
+  anahtar yoksa **görünür** ATLANDI veriyor; üstelik anahtar olmadan yayın
+  zaten mümkün değil. İkinci bir kapı yerine tek kapı + ölçümün mevcut yerinde
+  kalması: `-51` satır.
+* **Kanarya: sınıflandırma SAF fonksiyona ayrıldı.** Ağ mantığı ile
+  karar mantığı ayrılınca test, yerel HTTP sunucusu + çocuk süreç yerine
+  doğrudan birim testi oldu (0.3 sn, ortamdan bağımsız). GitHub'a özel
+  `GITHUB_OUTPUT`/`GITHUB_STEP_SUMMARY`/YAML `case`/`continue-on-error`
+  mekanizması tamamen kalktı: durum çıkış koduyla taşınıyor, gerekçe logda
+  (`::warning::`). `canary.yml` 40 → 26 satır, `canary-test.js` 133 → 88.
+Net: 4 dosyada **-92 satır**.
+
+**16. Çekirdek modülerleşti (saf dilim)** — `main.js` içindeki **çift kopyalar**
 paketlenen tek kaynağa taşındı: `app/surum.js` (semver + manifest + güncelleme
 kararı), `app/blake2b.js`, `app/guncelleme-cekirdek.js` (minisign doğrulama).
 `guncelleme/cekirdek.js` ve `guncelleme/blake2b.js` artık ince re-export'tur —
@@ -191,7 +208,7 @@ eksik modülde derleme **açık hatayla** durur.
 ### Yeni/değişen testler
 | Test | Durum | Ne ölçer |
 |------|-------|----------|
-| `testler/canary-test.js` | **yeni (19)** | kanarya üç durumu: uyumlu / uyumsuz / ÖLÇÜLEMEDİ; bot duvarı "uyumsuz" diye bildirilmiyor |
+| `testler/canary-test.js` | **yeni (18)** | saf sınıflandırıcının birim testi (ağsız): uyumlu / uyumsuz / ÖLÇÜLEMEDİ; engelli girdi asla "uyumsuz" dönmüyor |
 | `testler/pencere-kotasi-test.js` | **yeni (16)** | kota doluysa yeni pencere YOK, mevcut pencerede açılıyor, hız sınırı çürümesi, yıkık sayılmaz |
 | `testler/yanitsiz-pencere-test.js` | **yeni (22)** | donma bildirimi, 30 sn sonra tek kurtarma, zamanında yanıtta iptal, mükerrer olay, bütçe tükenmesi (en çok 3), kapanan pencereye yenileme yok, bozuk nesne çökertmez |
 | `testler/electron-devir-test.js` | 33 → **37** | AppRun: ELECTRON_RUN_AS_NODE temizliği, KULLAN sürüm doğrulaması, fallback kolları |

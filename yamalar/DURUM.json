@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-06T20:53:30.265Z",
+  "tarih": "2026-12-07T04:22:46.128Z",
   "yigin": [
     1,
     2,
@@ -34,8 +34,8 @@
   ],
   "dosyalar": {
     ".github/workflows/canary.yml": {
-      "boyut": 1947,
-      "md5": "3c9e73198551ec73ec7951244421d8f2"
+      "boyut": 1053,
+      "md5": "cd1f415caf6ec276f00e0308bd4463f0"
     },
     ".github/workflows/derle.yml": {
       "boyut": 1358,
@@ -50,8 +50,8 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 16155,
-      "md5": "80bfa26751bce0c8f3016ac696a6e6dc"
+      "boyut": 17262,
+      "md5": "7d8100a9f97e28ac7d95f3ca35617358"
     },
     "app/main.js": {
       "boyut": 287311,
@@ -62,8 +62,8 @@
       "md5": "aa75628f763d615341f246609fefd087"
     },
     "derle-kapisi.sh": {
-      "boyut": 6740,
-      "md5": "7b0696dedf6612fe063666a56c0b37ef"
+      "boyut": 6458,
+      "md5": "fff525b64b80b32a2c147715ca49d764"
     },
     "guncelleme-imzala.sh": {
       "boyut": 6575,
@@ -130,8 +130,8 @@
       "md5": "8754e0c0e7437594066ca517a4b37cfa"
     },
     "testler/canary.js": {
-      "boyut": 6718,
-      "md5": "b5c9e74ffe865413d9859bd1dedc1f8d"
+      "boyut": 6018,
+      "md5": "0f12e6cfca3ce82423a98c7c77545091"
     },
     "testler/cikis-test.js": {
       "boyut": 13277,

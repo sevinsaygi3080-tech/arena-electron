@@ -11,14 +11,13 @@
 #    ./derle-kapisi.sh --atla-derleme  yalnız mevcut AppImage'ı test et
 #    ./derle-kapisi.sh --denetle       kaynak eşitliği + .rej (hızlı)
 #    ./derle-kapisi.sh --on-kontrol    yayın/derleme öncesi hızlı kapı (Docker yok)
-#    ./derle-kapisi.sh --yayin-kontrol imzalama + depo doğrulaması (GİZLİ ANAHTAR gerekir)
 #    ./derle-kapisi.sh --smoke-liste   temiz makine/AppImage elle duman listesi
 #
-#  --on-kontrol SIR GEREKTİRMEZ (CI'da çalışır): kaynak eşitliği, sürüm kilidi,
-#  ön-kapı, yama imzası, .rej yokluğu.
-#  --yayin-kontrol GİZLİ İMZALAMA ANAHTARI ister (offline, repo dışı) — CI'da
-#  çalıştırılamaz; yayın öncesi elle çalıştırılır. İkisi birlikte verilirse
-#  tam kapı çalışır.
+#  --on-kontrol SIR GEREKTİRMEZ (CI'da da çalışır): kabuk sözdizimi, kaynak
+#  eşitliği, sürüm kilidi, ön-kapı, yama imzası, .rej yokluğu.
+#  İmzalama + depo doğrulaması BURADA değil, test paketindedir
+#  (testler/hepsi.sh → yerel-yayin-test.sh): anahtar yoksa ölçüm görünür
+#  biçimde ATLANDI olur. Anahtar olmadan yayın zaten mümkün değildir.
 #  Çıkış   : 0 = geçti; ≠0 = kapı kapandı
 # =============================================================================
 set -uo pipefail
@@ -74,23 +73,20 @@ if [ "${1:-}" = "--denetle" ]; then
     exit 0
 fi
 
-# --on-kontrol / --yayin-kontrol: yayın öncesi kapılar.
+# --on-kontrol: yayın/derleme öncesi hızlı kapı (Docker yok, SIR GEREKTİRMEZ).
 #
-# v3.113 — ÖLÇÜLEN AYRIM: --on-kontrol, CI'da (GitHub Actions) çalışıyor ama
-# "yerel yayın + depo doğrulaması" adımı GİZLİ İMZALAMA ANAHTARI istiyor;
-# anahtar tasarım gereği offline ve repoda YOK → CI koşusu kırmızıydı
-# (ölçüm: "imzalama minisign olmadan geçti ✘ ... 3/15 geçti").
-# Ayrım: --on-kontrol SIR GEREKTİRMEZ (CI'ya uygun), --yayin-kontrol anahtarı
-# ister (yayın öncesi elle). İkisi birlikte: tam kapı.
-YAYIN_KONTROL=0
-for _a in "$@"; do
-    case "$_a" in
-        --on-kontrol) ON_KONTROL=1 ;;
-        --yayin-kontrol) YAYIN_KONTROL=1 ;;
-    esac
-done
-
-if [ "${ON_KONTROL:-0}" = "1" ] || [ "$YAYIN_KONTROL" = "1" ]; then
+# v3.113 — ÖLÇÜLEN AYRIM: kapı, CI'da (GitHub Actions) çalışıyor ama içine
+# "yerel yayın + depo doğrulaması" adımı alınmıştı; o adım GİZLİ İMZALAMA
+# ANAHTARI istiyor, anahtar tasarım gereği offline ve repoda YOK → CI koşusu
+# kırmızıydı (ölçüm: "imzalama minisign olmadan geçti ✘ ... 3/15 geçti").
+#
+# v3.113 (ikinci tur) — BASİTLEŞTİRME: ayrı bir "--yayin-kontrol" bayrağı
+# eklendi, sonra anlaşıldı ki GEREK DEĞİL: imzalama + depo doğrulaması
+# zaten test paketinde (testler/hepsi.sh → yerel-yayin-test.sh) ve anahtar
+# yoksa GÖRÜNÜR biçimde ATLANDI veriyor. Ayrıca anahtar olmadan yayın zaten
+# mümkün değil. Bu yüzden ikinci bir kapı yerine tek kapı + ölçümün mevcut
+# yerinde kalması tercih edildi (daha az makine, aynı kapsam).
+if [ "${1:-}" = "--on-kontrol" ]; then
     bilgi "yayın ön kontrolü — Docker/AppImage derlemesi YOK"
     _on_kontrol_adimi "kabuk sözdizimi" bash -n arena-ai-appimage.sh guncelleme-yayinla.sh yayinla.sh derle-kapisi.sh testler/hepsi.sh testler/bozma-test.sh
     _on_kontrol_adimi "kaynak eşitliği" node testler/kaynak-test.js
@@ -99,15 +95,8 @@ if [ "${ON_KONTROL:-0}" = "1" ] || [ "$YAYIN_KONTROL" = "1" ]; then
     _on_kontrol_adimi "yama imzası" node yamalar/uygula.js --dogrula
     if ! ls *.rej >/dev/null 2>&1; then bilgi ".rej yok (kısmi uygulama izi yok)"; else
         hata ".rej dosyaları var: $(ls *.rej) — kısmi uygulanmış yama"; exit 1; fi
-    if [ "$YAYIN_KONTROL" = "1" ]; then
-        # Gizli anahtar yoksa BURADA kırmızı olmak doğrudur: bu kapı yayın
-        # öncesi elle çalıştırılır ve imzalama olmadan yayın yapılmaz.
-        _on_kontrol_adimi "yerel yayın + temiz depo doğrulaması" bash testler/yerel-yayin-test.sh
-        printf '\033[32mTAM KAPI GEÇTİ\033[0m — yayın öncesi tüm ölçümler temiz\n'
-    else
-        printf '\033[32mÖN KONTROL GEÇTİ\033[0m — yayın/derleme öncesi hızlı kapı temiz\n'
-        printf '  (imzalama + depo doğrulaması AYRI çalıştırılır: %s --yayin-kontrol)\n' "$0"
-    fi
+    printf '\033[32mÖN KONTROL GEÇTİ\033[0m — yayın/derleme öncesi hızlı kapı temiz\n'
+    printf '  (imzalama + depo doğrulaması test paketinde: bash testler/hepsi.sh)\n'
     exit 0
 fi
 

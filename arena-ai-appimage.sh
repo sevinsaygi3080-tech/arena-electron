@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.4.1"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.113.0"
+BETIK_SURUM="3.114.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.4.1). Baska surumde kullanilmaz.
@@ -2148,6 +2148,9 @@ function guncelleme_menuyu_guncelle() {
 let pencere = null;
 let cekmece = null;
 let CEKMECE_TEST_CALISIYOR = false;
+// true = çekmece gerçekten görünür, false = görünmüyor (ölçüldü),
+// null = ÖLÇÜLEMEDİ (o zaman mevcut davranış korunur: gizlemeye izin ver).
+let cekmece_gorunur = null;
 let yardim_penceresi = null;   // Google reddi / giris yardimi icin AYRI pencere  // --selftest icinde cekmece hatasini taklit ederken
 
 // ---------------------------------------------------------------------------
@@ -2179,7 +2182,30 @@ function pencereyi_goster() {
   }
 }
 
+// SAF: Pencere çekmeceye gizlenmeli mi?
+//   cekmeceVar  : Tray nesnesi oluşturuldu mu
+//   gorunur     : true = görünür, false = GÖRÜNMEZ (ölçüldü), null = ölçülemedi
+// KURAL: geri dönüş yolu yoksa gizleme. Çekmece görünmüyorsa gizlemek
+// kullanıcıyı ULAŞILAMAZ bırakır (ölçülen hata sınıfı).
+function pencere_gizlenmeli(cekmeceVar, gorunur) {
+  if (!cekmeceVar) return false;
+  if (gorunur === false) return false;
+  return true;                 // null (ölçülemedi) → mevcut davranış korunur
+}
+
 function pencereyi_gizle() {
+  // GÖRÜNMEYEN çekmeceye saklamak kullanıcıyı ULAŞILAMAZ bırakır:
+  // pencere gider, çekmece zaten yok → kullanıcı uygulamaya geri dönemez.
+  // ÖLÇÜLDÜ: SNI sunucusu yokken Electron "oluşturuldu" deyip simgeyi
+  // masaüstüne HİÇ koymuyor (bkz. cekmece_gorunurlugu_olc).
+  if (!pencere_gizlenmeli(!!cekmece, cekmece_gorunur)) {
+    gl('çekmece görünmüyor → pencere gizlenmedi');
+    try {
+      dialog_yerine_bildirim('Çekmece görünmüyor',
+        'Sistem tepsisinde çekmece simgesi yok. Pencere gizlenemez, çünkü geri dönüş yolu kalırdı.');
+    } catch { }
+    return;
+  }
   if (pencere) pencere.hide();
 }
 
@@ -2516,6 +2542,12 @@ function destek_bilgisi_metni() {
   satirlar.push('veri: ' + app.getPath('userData'));
   satirlar.push('günlük: ' + (GUNLUK_YOL || gunluk_dosyasi()));
   satirlar.push('güncelleme: ' + (GUNCELLEME_DURUM && GUNCELLEME_DURUM.durum ? GUNCELLEME_DURUM.durum : '?'));
+  try {
+    const g = cekmece_gorunurlugu_olc();
+    satirlar.push('çekmece: ' + (g.durum === 'var' ? 'görünür (SNI sunucusu var)'
+      : g.durum === 'yok' ? 'GÖRÜNMÜYOR — ' + g.neden
+      : 'ÖLÇÜLEMEDİ — ' + g.neden));
+  } catch { }
   try { satirlar.push('disk: ' + disk_kullanim_raporu().metin); } catch { }
   return satirlar.join('\n');
 }
@@ -2696,6 +2728,62 @@ function cekmece_kurulum_ipucu_goster() {
   } catch (e) { gl('çekmece ipucu atlandı: ' + ((e && e.message) || e)); }
 }
 
+// ---------------------------------------------------------------------------
+// ÇEKMECE GÖRÜNÜRLÜĞÜNÜN ÖLÇÜLMESİ (v3.114)
+//
+// ÖLÇÜLEN BOŞLUK: Electron'da `new Tray()` HATA ATMASA bile çekmece
+// masaüstünde GÖRÜNMEEBİLİR. Linux'ta çekmece, masaüstünün StatusNotifier
+// (SNI) sunucusuna kayıt olur; SNI sunucusu YOKSA kayıt olunamaz.
+//
+// ÖLÇÜM (bu makine, Electron 45.6.1, izole DBus oturumu — dbus-run-session):
+//   A) SNI sunucusu VAR  → new Tray() oluşur, sunucuya KAYIT OLUR, görünür.
+//   B) SNI sunucusu YOK  → new Tray() HATA ATMADI ("oluşturuldu" dedi),
+//                          kayıt OLMADI, simge masaüstünde YOK.
+// Eski kod B) halinde `cekmece` nesnesini VAR sayıyordu → pencere kapatılınca
+// gizleniyordu → kullanıcı uygulamaya ULAŞAMIYORDU (sessiz + geri dönüşsüz).
+//
+// KURAL: "ölçüm yoksa yeşil yok". Ölçülebildiyse karar ölçüme göre;
+// ölçüleemiyorsa (dbus-send yok / oturum yok) MEVCUT davranış korunur ve
+// durum günlükte açıkça "ölçülemedi" diye yazılır.
+//
+// KOD BİÇİMİ: `sni_sunucu_var_mi()` SAF bir fonksiyondur → ağ/oturum olmadan
+// birim testiyle ölçülür (testler/cekmece-test.js).
+// ---------------------------------------------------------------------------
+const SNI_SUNUCU_DESENI = /StatusNotifierWatcher$/i;
+
+// null = ÖLÇÜLEMEDİ (dbus-send yok, oturum yok, hata)
+function dbus_oturum_isimleri() {
+  try {
+    const cp = require('node:child_process');
+    const cikti = cp.execFileSync('dbus-send', [
+      '--session', '--print-reply',
+      '--dest=org.freedesktop.DBus', '/org/freedesktop/DBus',
+      'org.freedesktop.DBus.ListNames',
+    ], { timeout: 5000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const isimler = [];
+    const desen = /string\s+"([^"]+)"/g;
+    let m;
+    while ((m = desen.exec(cikti))) isimler.push(m[1]);
+    return isimler.length ? isimler : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// SAF: verilen isim listesinde SNI (StatusNotifier) sunucusu var mı?
+function sni_sunucu_var_mi(isimler) {
+  if (!Array.isArray(isimler)) return null;          // ölçülemedi
+  return isimler.some((n) => SNI_SUNUCU_DESENI.test(String(n)));
+}
+
+// { durum: 'var'|'yok'|'olculemedi', neden?: string }
+function cekmece_gorunurlugu_olc() {
+  const isimler = dbus_oturum_isimleri();
+  if (!isimler) return { durum: 'olculemedi', neden: 'DBus oturum isimleri okunamadı' };
+  if (sni_sunucu_var_mi(isimler)) return { durum: 'var' };
+  return { durum: 'yok', neden: 'StatusNotifier sunucusu yok → çekmece görünemez' };
+}
+
 function cekmece_olustur() {
   let simge = null;
 
@@ -2717,6 +2805,16 @@ function cekmece_olustur() {
     cekmece.setToolTip('Arena AI');
     cekmece.setContextMenu(cekmece_menusu());
     gl('çekmece oluşturuldu');
+    // Oluşturuldu ≠ GÖRÜNÜR. Ölç ve kararı buna bağla.
+    const gorunurluk = cekmece_gorunurlugu_olc();
+    cekmece_gorunur = gorunurluk.durum === 'var' ? true
+      : (gorunurluk.durum === 'yok' ? false : null);
+    gl('çekmece görünürlüğü: ' + gorunurluk.durum +
+      (gorunurluk.neden ? ' (' + gorunurluk.neden + ')' : ''));
+    if (cekmece_gorunur === false) {
+      // Görünmeyen çekmece: kullanıcı uyarılır, pencere gizlenmez.
+      cekmece_kurulum_ipucu_goster();
+    }
   } catch (e) {
     // ÖNEMLİ: çekmece kütüphanesi yoksa (ör. libayatana-appindicator kurulu değil)
     // eskiden burada yakalanmayan istisna süreci sessizce öldürebiliyordu.
@@ -4119,6 +4217,13 @@ function pencere_olustur() {
     // (menu cubugu de yoksa kullanici geri donemez). Bu yuzden cekmece
     // gercekten varsa gizle, yoksa normal kapat.
     if (!cekmece) { gl('çekmece yok → pencere kapatılıyor'); return; }
+    // Çekmece nesnesi var AMA görünmüyor olabilir (ölçüldü: SNI sunucusu
+    // yokken Electron sessizce "başarılı" oluşturuyor). O durumda gizlemek
+    // uygulamayı erişilemez bırakır → normal kapanış.
+    if (!pencere_gizlenmeli(true, cekmece_gorunur)) {
+      gl('çekmece görünmez → pencere kapatılıyor');
+      return;
+    }
     olay.preventDefault();
     pencere.hide();
   });
@@ -4402,7 +4507,7 @@ function tani_calistir() {
                        : `${img.getSize().width}x${img.getSize().height} — ${CEKMECE_DOSYASI}`)
       : 'YOK — aranan yerler: ' + SIMGE_AYARLARI.join(' | '));
   } catch (e) { ekle('Simge', 'HATA: ' + e.message); }
-  // Çekmece desteği (gerçek deneme)
+  // Çekmece desteği (gerçek deneme) + GÖRÜNÜRLÜK ölçümü
   try {
     const t = new Tray(nativeImage.createEmpty());
     t.destroy();
@@ -4412,6 +4517,18 @@ function tani_calistir() {
     ekle('', 'Düzeltme: sudo apt install libayatana-appindicator3-1');
     ekle('', 'GNOME ise AppIndicator eklentisini etkinleştirin.');
   }
+  // "Çalışıyor" ≠ "görünüyor" (ölçüldü: SNI sunucusu yokken Electron sessizce
+  // başarılı oluşturuyor ama simge masaüstüne hiç konmuyor).
+  try {
+    const g = cekmece_gorunurlugu_olc();
+    ekle('Çekmece görünürlüğü', g.durum === 'var' ? 'GÖRÜNÜR (SNI sunucusu var)'
+      : g.durum === 'yok' ? 'GÖRÜNMÜYOR — ' + g.neden
+      : 'ÖLÇÜLEMEDİ — ' + g.neden);
+    if (g.durum === 'yok') {
+      ekle('', 'GNOME ise AppIndicator eklentisini etkinleştirin;');
+      ekle('', 'KDE ise "Sistem Tepsisi" ayarını etkinleştirin.');
+    }
+  } catch (e) { ekle('Çekmece görünürlüğü', 'HATA: ' + ((e && e.message) || e)); }
   const genislik = Math.max(...satir.map((x) => x.length));
   console.log('\n  Arena AI — ortam tanısı\n  ' + '-'.repeat(genislik));
   satir.forEach((x) => console.log(x));

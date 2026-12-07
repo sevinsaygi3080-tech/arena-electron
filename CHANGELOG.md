@@ -1,5 +1,47 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.114.0] — 2026-12-07
+### Bakım sürümü: görünmez çekmece artık "başarılı" sayılmıyor
+
+**1. Çekmece GÖRÜNÜRLÜĞÜ ölçülüyor** — ÖLÇÜLEN BOŞLUK: Electron'da
+`new Tray()` **hata atmasa bile** çekmece masaüstünde **görünmeyebilir**.
+Linux'ta çekmece, masaüstünün StatusNotifier (SNI) sunucusuna kayıt olur;
+sunucu yoksa (GNOME'da AppIndicator eklentisi yok, tepsi kapalı DE'ler)
+kayıt olamaz.
+
+ÖLÇÜM (bu makine, Electron 45.6.1, `dbus-run-session` ile izole oturum):
+
+| Oturum | `new Tray()` | Kayıt | Simge |
+|---|---|---|---|
+| SNI sunucusu VAR (KDE) | oluştu | var | **görünür** |
+| SNI sunucusu YOK (izole) | **hata atmadı** | yok | **yok** |
+
+Sonuç: eski kodda ikinci halde `cekmece` nesnesi VAR sayılıyordu → pencere
+kapatılınca gizleniyordu → çekmece zaten görünmediği için kullanıcı
+**uygulamaya ulaşamıyordu** (sessiz + geri dönüşsüz erişilemezlik).
+
+DÜZELTME (ölçüm kararı dinliyor):
+- `sni_sunucu_var_mi()` **saf** fonksiyon → ağ/oturum olmadan birim testi.
+- DBus SNI sunucusu yoksa → çekmece "görünmez" sayılır:
+  - pencere kapatılınca **gizlenmez** (normal kapanış),
+  - "Gizle" komutu **gizlemez**, bunun yerine bildirim gösterir,
+  - kullanıcıya çekmece ipucu bildirimi gösterilir.
+- **Ölçülemezse** (dbus-send yok / oturum yok) → mevcut davranış korunur ve
+  durum günlükte "ölçülemedi" diye yazılır (sessiz yeşil yok).
+- `--tani` ve `--destek-bilgisi` çıktısına **"Çekmece görünürlüğü"** satırı
+  eklendi (SNI sunucusu var / yok / ölçülemedi).
+
+Ölçüm: `cekmece-test` **19/19** — saf karar (KDE/freedesktop/LXQt/yok/boş/
+ölçülemedi) + **gerçek izole oturum ölçümü** (`dbus-run-session` altında SNI
+sunucusu yoktur → karar "yok") + kaynak sözleşmesi (guard'lar yerinde).
+
+**2. İki ölçüm hatası düzeltildi** — `sni_sunucu_var_mi` ilk yazımda modül
+düzeyindeki `SNI_SUNUCU_DESENI` sabitine bağlıydı; testteki sandbox'a sabit
+eklenmeden "ReferenceError" ile **kırmızı** verdi (uygulama hatası değil,
+test kendi hatasını gösterdi). Ayrıca heredoc → `app/main.js` üretiminde
+son boş satır kaybolunca dosya 1 bayt eksik kapanıyordu; kaynak-eşitlik
+ölçümü bunu yakaladı (`kaynak-test` 11/11).
+
 ## [3.113.0] — 2026-12-06
 ### Bakım sürümü: tek kaynak sürüm kilidi, modüler çekirdek, tek disk politikası
 Bu sürüm yeni özellik eklemiyor: **sürüklenme (drift) ve sızıntı** kaynaklarını

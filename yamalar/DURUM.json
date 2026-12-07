@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-07T04:22:46.128Z",
+  "tarih": "2026-12-07T06:36:51.622Z",
   "yigin": [
     1,
     2,
@@ -50,16 +50,16 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 17262,
-      "md5": "7d8100a9f97e28ac7d95f3ca35617358"
+      "boyut": 19548,
+      "md5": "998d6d729b879a0b16c4fcd2de64840a"
     },
     "app/main.js": {
-      "boyut": 287311,
-      "md5": "95febd79f0b462b6e3a96f902f341a85"
+      "boyut": 293077,
+      "md5": "f2214408519c56a95f2824ee86c23bcf"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 401413,
-      "md5": "aa75628f763d615341f246609fefd087"
+      "boyut": 407179,
+      "md5": "cdbeb3658311bd8f405eeba96d84f815"
     },
     "derle-kapisi.sh": {
       "boyut": 6458,
@@ -174,8 +174,8 @@
       "md5": "3e3950e024a0ee0724fdf37b798fe6da"
     },
     "testler/hepsi.sh": {
-      "boyut": 8230,
-      "md5": "dd4cbb15847243ade4adce1c22dabf37"
+      "boyut": 8271,
+      "md5": "08ec55424ac77d775d8cdca3b95b7ad3"
     },
     "testler/menu-test.js": {
       "boyut": 7062,
@@ -245,8 +245,8 @@
     "26": "0/2",
     "27": "1/2",
     "28": "0/6",
-    "29": "5/48",
-    "30": "4/42",
+    "29": "4/48",
+    "30": "3/42",
     "31": "4/9",
     "32": "14/27"
   }

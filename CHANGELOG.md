@@ -1,5 +1,34 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.116.0] — 2026-12-07
+### Bakım sürümü: Electron nöbetçisi artık ölçüyor, varsayılan dal güncel
+
+**1. Electron sürüm nöbetçisi BOZUKTU (ölçülen hata)** — nöbetçinin regex'i
+`ELECTRON_SURUM="${ELECTRON_SURUM:-<sabit>}"` biçimini arıyordu; betik artık
+varsayılanı ayrı bir değişkende tutuyor (`ELECTRON_SURUM_VARSAYILAN="45.4.1"`)
+→ regex **değişken adını** yakalıyor, karşılaştırma yapılamıyor, nöbetçi HER
+koşuda "ölçülemedi" (çıkış 2) diye **yanlış alarm** veriyordu. Amaç ise
+"güvenlik yaması sessizce beklemez" idi.
+Ölçüm: yerel koşu "sabit: $ELECTRON_SURUM_VARSAYILAN … karşılaştırma yapılamadı"
+(çıkış 2) → düzeltme sonrası "sabit: 45.4.1 (ELECTRON_SURUM_VARSAYILAN) npm son:
+45.6.1 / ESKİ — 45.6.1 mevcut" (çıkış 1 = gerçek bulgu).
+
+**2. Electron sabiti 45.4.1 → 45.6.1** — nöbetçinin bildirdiği bulgu
+**uygulandı** (resmi `SHASUMS256.txt`'ten: `c0970f34…f6a3c`). Artık:
+- gömülü Electron, çalışma zamanı güncellemesinin kullandığı 45.6.1 ile
+  **tutarlı** (daha önce uygulama 45.4.1 gömülü, güncelleme 45.6.1 idi),
+- nöbetçi "GÜNCEL — yapılacak bir şey yok" diyor (çıkış 0) → döngü kapandı.
+
+**3. `electron-sha-test` artık sabitlenmiş sürümü değil MEKANİZMAYI ölçüyor** —
+sürüm ve sha betikten okunuyor; pin güncellenince test kendiliğinden yeni
+sabiti ölçüyor (eskiden "45.4.1" metnine bakardı). Ölçüm: 14/14.
+
+**4. Deponun varsayılan dalı `main` yapıldı** — ÖLÇÜLEN BOŞLUK: varsayılan dal
+`sevinsaygi3080-tech-push-arena-electron` (eski, cc499f37) idi → **zamanlanmış**
+işler (günlük kanarya, haftalık Electron nöbetçisi) **eski kod** üzerinde
+koşuyordu; sürüm sayfasındaki "Source code" bağlantısı da eski dalı gösteriyordu.
+Ölçüm: nöbetçi koşusu `head_sha=cc499f37` (main değil) → düzeltildi.
+
 ## [3.115.0] — 2026-12-07
 ### Bakım sürümü: Google girişinin ölü ucunda bırakılmıyor — çalışan yol uygulama içinden
 

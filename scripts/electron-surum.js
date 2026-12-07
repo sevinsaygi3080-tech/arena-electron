@@ -9,9 +9,24 @@ const path = require('node:path');
 
 const BETIK = path.join(__dirname, '..', 'arena-ai-appimage.sh');
 const metin = fs.readFileSync(BETIK, 'utf8');
-const m = /^ELECTRON_SURUM="\$\{ELECTRON_SURUM:-([^}]+)\}"/m.exec(metin);
-if (!m) { console.error('ELECTRON_SURUM satırı bulunamadı'); process.exit(2); }
-const sabit = m[1].trim();
+
+// v3.116 — ÖLÇÜLEN HATA: eski regex yalnız "ELECTRON_SURUM=\"${ELECTRON_SURUM:-<sabit>}\"
+// biçimini arıyordu. Betik artık varsayılanı AYRI bir değişkende tutuyor
+// (ELECTRON_SURUM_VARSAYILAN="45.4.1") → regex "$ELECTRON_SURUM_VARSAYILAN" gibi
+// bir DEĞİŞKEN adını yakalıyor, karşılaştırma yapılamıyor, nöbetçi HER
+// seferinde "ölçülemedi" (çıkış 2) diye yanlış alarm veriyordu.
+// Ölçüldü: yerel koşu "sabit: $ELECTRON_SURUM_VARSAYILAN ... karşılaştırma
+// yapılamadı" (çıkış 2). Artık: önce VARSAYILAN değişkeni, yoksa eski biçim.
+function sabitSurumuBul(metin) {
+  const v1 = /^ELECTRON_SURUM_VARSAYILAN="([^"]+)"/m.exec(metin);
+  if (v1 && /^\d+\.\d+\.\d+$/.test(v1[1].trim())) return { surum: v1[1].trim(), kaynak: 'ELECTRON_SURUM_VARSAYILAN' };
+  const v2 = /^ELECTRON_SURUM="\$\{ELECTRON_SURUM:-(\d+\.\d+\.\d+)\}"/m.exec(metin);
+  if (v2) return { surum: v2[1].trim(), kaynak: 'ELECTRON_SURUM' };
+  return null;
+}
+const bulunan = sabitSurumuBul(metin);
+if (!bulunan) { console.error('ELECTRON_SURUM sabiti bulunamadı'); process.exit(2); }
+const sabit = bulunan.surum;
 
 function ayristir(s) {
   const p = String(s).replace(/^v/, '').split('.').map((x) => parseInt(x, 10));
@@ -32,11 +47,17 @@ function karsilastir(a, b) {
     son = (await yanit.json()).version;
   } catch (e) { console.error('npm kaydı okunamadı: ' + e.message); process.exit(2); }
   const c = karsilastir(son, sabit);
-  console.log('sabit: ' + sabit + '  npm son: ' + son);
+  console.log('sabit: ' + sabit + ' (' + bulunan.kaynak + ')  npm son: ' + son);
   if (c === null) { console.error('karşılaştırma yapılamadı'); process.exit(2); }
   if (c <= 0) { console.log('GÜNCEL — yapılacak bir şey yok'); process.exit(0); }
   if (process.argv.includes('--guncelle')) {
-    fs.writeFileSync(BETIK, metin.replace(m[0], 'ELECTRON_SURUM="${ELECTRON_SURUM:-' + son + '}"'));
+    let yeniMetin = metin;
+    if (/^ELECTRON_SURUM_VARSAYILAN="[^"]+"/m.test(yeniMetin)) {
+      yeniMetin = yeniMetin.replace(/^ELECTRON_SURUM_VARSAYILAN="[^"]+"/m, 'ELECTRON_SURUM_VARSAYILAN="' + son + '"');
+    } else {
+      yeniMetin = yeniMetin.replace(/^ELECTRON_SURUM="\$\{ELECTRON_SURUM:-[^}]+\}"/m, 'ELECTRON_SURUM="${ELECTRON_SURUM:-' + son + '}"');
+    }
+    fs.writeFileSync(BETIK, yeniMetin);
     console.log('GÜNCELLENDİ -> ' + son + ' (ELECTRON_SHA256 elle doğrulanmalı)');
     process.exit(0);
   }

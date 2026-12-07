@@ -20,7 +20,14 @@ function kontrol(ad, kosul, ek) {
 
 const kok = path.resolve(__dirname, "..");
 const betik = fs.readFileSync(path.join(kok, "arena-ai-appimage.sh"), "utf8");
-const SABIT = "e1d077c7a087d7e344350ea0c5cd2b7dc5af3d9bf7979474f38e0fc1a560b875";
+// v3.116 — Test SABİTLENMİŞ sürümü ölçmemeli, MEKANİZMAYI ölçmeli: sabit
+// sürüm/sha betikten OKUNUR (böylece pin güncellenince test kendiliğinden
+// yeni sabiti ölçer; eskiden "45.4.1" betikteki her güncellemede kırılırdı).
+const surumSabit = (/^ELECTRON_SURUM_VARSAYILAN="([^"]+)"/m.exec(betik) || [])[1];
+const shaSabit = (/^ELECTRON_SHA256_VARSAYILAN="([^"]+)"/m.exec(betik) || [])[1];
+kontrol("betikte ELECTRON_SURUM_VARSAYILAN okundu", !!surumSabit, String(surumSabit));
+kontrol("betikte ELECTRON_SHA256_VARSAYILAN okundu", !!shaSabit, String(shaSabit));
+const SABIT = shaSabit || "";
 const YENI = "36b44cd0c3d355ee74557bea2353e4539f96e1a09733a52a052bd093134a6142";
 
 const gecici = fs.mkdtempSync(path.join(os.tmpdir(), "arena-sha-"));
@@ -29,9 +36,9 @@ fs.mkdirSync(bin, { recursive: true });
 const liste = path.join(gecici, "SHASUMS256.txt");
 const kanit = path.join(gecici, "curl-cagrildi.txt");
 fs.writeFileSync(liste, [
-  SABIT + " *electron-v45.4.1-linux-x64.zip",
+  SABIT + " *electron-v" + surumSabit + "-linux-x64.zip",
   YENI + " *electron-v45.5.0-linux-x64.zip",
-  "deadbeef *electron-v45.6.0-linux-x64.zip",
+  "deadbeef *electron-v45.9.9-linux-x64.zip",
   "",
 ].join("\n"));
 fs.writeFileSync(path.join(bin, "curl"), [
@@ -49,7 +56,7 @@ if (fn) {
   kosucu = path.join(gecici, "kos.sh");
   fs.writeFileSync(kosucu, [
     "#!/usr/bin/env bash",
-    'ELECTRON_SURUM_VARSAYILAN="45.4.1"',
+    'ELECTRON_SURUM_VARSAYILAN="' + surumSabit + '"',
     'ELECTRON_SHA256_VARSAYILAN="' + SABIT + '"',
     fn[0],
     'electron_sha_getir "$1"',
@@ -72,7 +79,7 @@ function kos(surum) {
 }
 
 // 1) Varsayılan sürüm: gömülü sabit, AĞA ÇIKMADAN
-const v = kos("45.4.1");
+const v = kos(surumSabit);
 kontrol("varsayılan sürüm gömülü sha yı verir", v.stdout === SABIT, v.stdout);
 kontrol("varsayılan sürümde curl çağrılmaz", v.cagrildi === false);
 
@@ -84,11 +91,13 @@ kontrol("45.5.0 sha sı listeden okunur", y.stdout === YENI, y.stdout);
 // 3) Satır yoksa / bozuksa AÇIK hata (sabit sha ya sessiz dönüş yok)
 const z = kos("99.9.9");
 kontrol("listede olmayan sürüm hata verir", z.status !== 0 && z.stdout === "");
-const b = kos("45.6.0");
+const b = kos("45.9.9");
 kontrol("bozuk (kısa) sha satırı hata verir", b.status !== 0 && b.stdout === "");
 
 // 4) Statik: sha varsayılanı boş, sürüm ayrı değişkende
-kontrol("ELECTRON_SURUM_VARSAYILAN tanımlı", /^ELECTRON_SURUM_VARSAYILAN="45\.4\.1"$/m.test(betik));
+kontrol("ELECTRON_SURUM_VARSAYILAN tanımlı",
+  new RegExp('^ELECTRON_SURUM_VARSAYILAN="' + surumSabit.replace(/\./g, '\\.') + '"$', 'm').test(betik));
+kontrol("sabit sha 64 haneli heks", /^[0-9a-f]{64}$/.test(SABIT), SABIT);
 kontrol("ELECTRON_SHA256 varsayılanı BOŞ (sürümden türetilir)",
   betik.includes('ELECTRON_SHA256="${ELECTRON_SHA256:-}"'));
 kontrol("türetme başarısızsa derleme durur",

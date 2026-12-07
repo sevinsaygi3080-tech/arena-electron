@@ -33,14 +33,14 @@ set -o pipefail
 # AppImage i calistirmaya devam eder ve uyari AYNI kalir.
 # Kural: varsayilan surumun sha si sabit (cevrimdisi derleme calissin);
 # baska surum istenirse sha SHASUMS256.txt ten TURETILIR (bkz. electron_sha_getir).
-ELECTRON_SURUM_VARSAYILAN="45.4.1"
+ELECTRON_SURUM_VARSAYILAN="45.6.1"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.115.0"
+BETIK_SURUM="3.116.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.4.1). Baska surumde kullanilmaz.
-ELECTRON_SHA256_VARSAYILAN="e1d077c7a087d7e344350ea0c5cd2b7dc5af3d9bf7979474f38e0fc1a560b875"
+ELECTRON_SHA256_VARSAYILAN="c0970f342bf3d1483195437015f1bb0d319478f6c3d210d538ed21e4222f6a3c"
 # Yalnizca ELLE verilirse kullanilir; bos ise asagida surumden turetilir.
 ELECTRON_SHA256="${ELECTRON_SHA256:-}"
 # v3.50 — APP_URL DOGRULANIR. Eskiden oldugu gibi gecilirdi ve Dockerfile ARG'i
@@ -7162,7 +7162,7 @@ ARG TABAN_IMAJ=debian:trixie-slim
 FROM ${TABAN_IMAJ}
 
 ARG ELECTRON_VERSION=45.4.1
-ARG ELECTRON_SHA256=e1d077c7a087d7e344350ea0c5cd2b7dc5af3d9bf7979474f38e0fc1a560b875
+ARG ELECTRON_SHA256=c0970f342bf3d1483195437015f1bb0d319478f6c3d210d538ed21e4222f6a3c
 ARG APP_URL=https://arena.ai
 # v3.111 — YAPIM DAMGASI: hangi kaynaktan derlendi (git + içerik parmak izi).
 # ARG/ENV EN ALTTA (COPY/node-check katmanlarının ardında): taşıma, pahalı

@@ -90,6 +90,12 @@ console.log('3) Kaynak sözleşmesi: karar gerçekten bağlı mı?');
     /pencere_yanit_izle\(pencere\);\s*\n\s*arka_uc_nobetci_kur\(\);/.test(kaynak));
   kontrol('nöbetçi gösterim olayında iptal ediyor (görünce)',
     /pencere\.once\('show', \(\) => \{ arka_uc_gozlendi = true; \}\)/.test(kaynak));
+  // ÖLÇÜLEN YANLIŞ POZİTİF (v3.117 ilk derlemesi): pencere görünürdü ama 'show'
+  // olayı kaçtı → yanlış düşüş. Karar ateşlenirken görünürlük yeniden ölçülür.
+  kontrol('karar anında görünürlük yeniden ölçülüyor (olay tek başına yetmez)',
+    /if \(pencere && !pencere\.isDestroyed\(\) && pencere\.isVisible\(\)\) arka_uc_gozlendi = true;[\s\S]{0,200}dusus_gerekli_mi/.test(kaynak));
+  kontrol('görünürlük yoklamayla da izleniyor (1 sn aralık)',
+    /setInterval\(\(\) => \{[\s\S]{0,300}pencere\.isVisible\(\)/.test(kaynak));
   kontrol('nöbetçi yalnız normal açılışta (selftest/tanı hariç)',
     /SELFTEST \|\| TANI \|\| TANI_MENU \|\| TANI_AKIS \|\| TANI_GIRIS \|\| TANI_PENCERE/.test(kaynak));
   kontrol('düşüş yeni_sureci_baslat kullanıyor (yeniden başlatma kalıbı)',

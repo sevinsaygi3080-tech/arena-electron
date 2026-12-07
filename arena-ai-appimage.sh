@@ -2265,7 +2265,20 @@ function arka_uc_nobetci_kur() {
   try {
     pencere.once('show', () => { arka_uc_gozlendi = true; });
   } catch { }
+  // ÖLÇÜLEN YANLIŞ POZİTİF (v3.117 ilk derlemesi): pencere 2,5 sn'de görünür
+  // ama 'show' olayı dinleyici bağlanmadan KAÇTI (pencere oluşturulurken
+  // gösterildi) → nöbetçi yanlış ateşlendi. Bu yüzden görünürlük olay + yoklama
+  // ile izlenir; karar ise "pencere HİÇ gorulmedi" üzerine verilir.
+  const yokla = setInterval(() => {
+    try {
+      if (pencere && !pencere.isDestroyed() && pencere.isVisible()) arka_uc_gozlendi = true;
+    } catch { }
+  }, 1000);
   const bekle = setTimeout(() => {
+    try { clearInterval(yokla); } catch { }
+    try {
+      if (pencere && !pencere.isDestroyed() && pencere.isVisible()) arka_uc_gozlendi = true;
+    } catch { }
     if (dusus_gerekli_mi(ARKA_UC.arkaUc, arka_uc_gozlendi, XWAYLAND_ZORLANDI)) {
       arka_uc_dususu_calistir();
     }

@@ -28,9 +28,13 @@ XWayland kusurları yok). Korumalar:
 - Tek karar noktası `arka_uc_karari()` (SAF fonksiyon); `--tani` arka ucu
   merkezi karardan gösterir.
 
-Ölçüm: `arka-uc-test` **23/23** — karar matrisi (Wayland/X11/ne X ne
+Ölçüm: `arka-uc-test` **25/25** — karar matrisi (Wayland/X11/ne X ne
 Wayland/kaçış önceliği) + düşüş kararları + kaynak sözleşmesi. Ayırt
 edicilik: 3 kırma ölçümünde test kırmızı.
+ÖLÇÜLEN YANLIŞ POZİTİF (ilk derleme): pencere 2,5 sn'de görünürdü ama 'show'
+olayı dinleyici bağlanmadan kaçtı → nöbetçi yanlış ateşlenip XWayland'e
+döndü. Görünürlük yoklamayla (1 sn) + karar anında `isVisible()` ile izlenir;
+gerçek koşuda yeniden doğrulandı (pencere görünür, düşüş yok).
 
 ## [3.116.0] — 2026-12-07
 ### Bakım sürümü: Electron nöbetçisi artık ölçüyor, varsayılan dal güncel

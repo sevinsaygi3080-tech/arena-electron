@@ -2052,6 +2052,18 @@ function cekmece_menusu() {
     { label: 'Yapıştır', accelerator: 'Ctrl+V', registerAccelerator: false,
       click: () => sayfa_komutu_garantili('yapistir') },
     { type: 'separator' },
+    { label: 'E-posta ile giriş', click: () => {
+        email_giris_ac((durum, neden) => {
+          if (durum === 'acildi') {
+            try { dialog_yerine_bildirim('E-posta ile giriş', 'Giriş formu açıldı; e-postanızı girin.'); } catch { }
+          } else {
+            try {
+              dialog_yerine_bildirim('E-posta ile giriş açılamadı',
+                (neden || 'düğme bulunamadı') + ' — arena.ai sayfasını yenileyip tekrar deneyin.');
+            } catch { }
+          }
+        });
+      } },
     { label: 'Tarayıcıdan oturum aktar…', click: tarayici_oturum_aktar },
     { label: 'Yeniden Yükle', click: () => pencere && pencere.webContents.reload() },
     { label: 'Arena.ai sayfasını tarayıcıda aç',
@@ -2313,6 +2325,22 @@ function uygulama_menusu() {
           click: () => { const w = hedef_pencere(); try { if (w) w.setFullScreen(!w.isFullScreen()); } catch { } } },
       ] },
     { label: 'Yardım', submenu: [
+        // v3.115 — Google gömülü girişi ÜÇ kipte de reddediyor (ölçüldü) ve
+        // "Continue with email" YOLU çalışıyor (ölçüldü). Kullanıcıyı ölü uca
+        // sürüklemek yerine çalışan yolu buradan açıyoruz.
+        { label: 'E-posta ile giriş', click: () => {
+            email_giris_ac((durum, neden) => {
+              if (durum === 'acildi') {
+                try { dialog_yerine_bildirim('E-posta ile giriş', 'Giriş formu açıldı; e-postanızı girin.'); } catch { }
+              } else {
+                try {
+                  dialog_yerine_bildirim('E-posta ile giriş açılamadı',
+                    (neden || 'düğme bulunamadı') + ' — arena.ai sayfasını yenileyip tekrar deneyin.');
+                } catch { }
+              }
+            });
+          } },
+        { type: 'separator' },
         // v3.53 — GÜNCELLEME. Menü etiketi DURUMA GÖRE değişir (yanıltıcı olmasın):
         //   "Güncellemeleri denetle"  → henüz bakılmadı / güncel
         //   "Güncelleme var: sürüm X — şimdi kur" → yeni sürüm bulundu
@@ -2773,6 +2801,98 @@ function cerez_aktarma_baslat(geriBildirim) {
 //
 // Bu yüzden reddi yakalayıp kullanıcıyı sistem tarayıcısında girişe yönlendiriyoruz.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// "E-POSTA İLE GİRİŞ" YOLU (v3.115)
+//
+// ÖLÇÜLEN GERÇEK (bu makine, 2026-12-07 — üç ayrı ölçüm):
+//   A) Google gömülü girişi ÜÇ kipte de RED: varsayılan (KİMLİKSİZ),
+//      ARENA_CHROME_TAKLIDI=1 ve ARENA_SADE=1 → hepsi "Couldn't sign you in".
+//      → Google bu ortamda gömülü tarayıcıya izin vermiyor (uygulama hatası değil).
+//   B) arena.ai'ye erişim HER iki UA kipinde sorunsuz (bot duvarı YOK).
+//   C) Clerk modalı "Continue with Google" VE "Continue with email" düğmelerini
+//      İKİSİNİ birden içeriyor → E-POSTA YOLU ÇALIŞIYOR.
+//   D) Doğrudan URL YOK: /sign-in, /sign-up, ?sign-in=true, ?modal=sign-in →
+//      dördü de ölü sayfa. Modal yalnız "Log In" düğmesine tıklanınca açılıyor.
+//
+// SONUÇ: kullanıcıyı Google'ın ölü ucuna sürüklemek yerine, uygulamanın
+// ÇALIŞAN yolunu (e-posta) uygulama içinden doğrudan açmak gerekiyor.
+//
+// TASARIM: düğme bulma/tıklama mantığı SAF bir betik üreticisi (tik_betigi) —
+// test bunu sahte bir DOM üzerinde GERÇEKTEN koşturup hangi düğmenin
+// tıklandığını ölçebiliyor (metin taraması değil, davranış).
+// ---------------------------------------------------------------------------
+const GIRIS_DUGMESI = ['^\\s*(log ?in|sign ?in|giriş yap|oturum aç)\\s*$'];
+const EPOSTA_DUGMESI = ['continue with email', 'e-?posta ile devam', 'email ile devam', 'continue with e-mail'];
+
+// Sayfada verilen metin desenlerinden birine uyan İLK düğmeyi tıklayan betik.
+function tik_betigi(desenler) {
+  const liste = JSON.stringify(desenler);
+  return `(() => {
+    const desenler = ${liste};
+    const adaylar = Array.from(document.querySelectorAll('button,a,[role=button]'));
+    const o = adaylar.find(x => {
+      const t = (x.innerText || '').replace(/\\s+/g, ' ').trim();
+      if (!t) return false;
+      return desenler.some(d => { try { return new RegExp(d, 'i').test(t); } catch { return false; } });
+    });
+    if (!o) return false;
+    o.click();
+    return true;
+  })()`;
+}
+
+// Bir webContents'te düğmeyi tıkla → tıklandı mı? (sessiz hata yok)
+async function sayfa_dugme_tikla(wc, desenler) {
+  if (!wc || wc.isDestroyed()) return false;
+  try {
+    const sonuc = await wc.executeJavaScript(tik_betigi(desenler));
+    return sonuc === true;
+  } catch (e) {
+    gl('düğme tıklanamadı: ' + ((e && e.message) || e));
+    return false;
+  }
+}
+
+// "E-posta ile giriş": çalışan yolu uygulama içinde aç.
+// Dönüş: { durum: 'acildi' | 'bulunamadi', neden?: string }
+async function email_giris_ac(geribildirim) {
+  const bildir = (durum, neden) => {
+    if (typeof geribildirim === 'function') geribildirim(durum, neden);
+    gl('e-posta girişi: ' + durum + (neden ? ' (' + neden + ')' : ''));
+  };
+  if (!pencere || pencere.isDestroyed()) {
+    bildir('bulunamadi', 'ana pencere yok');
+    return { durum: 'bulunamadi', neden: 'ana pencere yok' };
+  }
+  try { if (!pencere.isVisible()) pencere.show(); } catch { }
+  const wc = pencere.webContents;
+  // 1) Sayfa arena.ai'de değilse oraya git
+  let adres = '';
+  try { adres = wc.getURL(); } catch { }
+  if (!/arena\.ai/i.test(adres)) {
+    try { await wc.loadURL(URL_HEDEF); } catch (e) {
+      bildir('bulunamadi', 'arena.ai yüklenemedi');
+      return { durum: 'bulunamadi', neden: 'arena.ai yüklenemedi' };
+    }
+    await new Promise((r) => setTimeout(r, 2500));
+  }
+  // 2) "Log In" düğmesine bas (Clerk modalını açar)
+  if (!await sayfa_dugme_tikla(wc, GIRIS_DUGMESI)) {
+    bildir('bulunamadi', '"Log In" düğmesi bulunamadı');
+    return { durum: 'bulunamadi', neden: '"Log In" düğmesi bulunamadı' };
+  }
+  // 3) Modal açılana kadar bekle, sonra "Continue with email" düğmesine bas
+  for (let deneme = 1; deneme <= 6; deneme++) {
+    await new Promise((r) => setTimeout(r, 700));
+    if (await sayfa_dugme_tikla(wc, EPOSTA_DUGMESI)) {
+      bildir('acildi', 'e-posta formu açıldı');
+      return { durum: 'acildi' };
+    }
+  }
+  bildir('bulunamadi', '"Continue with email" düğmesi bulunamadı');
+  return { durum: 'bulunamadi', neden: '"Continue with email" düğmesi bulunamadı' };
+}
+
 function google_red_sayfasi() {
   const html = `<!doctype html><meta charset="utf-8">
   <title>Google ile giriş</title>
@@ -2804,7 +2924,8 @@ function google_red_sayfasi() {
   <div class="kutu">
     <b>1) Kendi e-posta girişi</b> — en kolay, Google hesabı gerekmez<br>
     <span class="alt" style="margin:0">Arena giriş ekranında <b>“Continue with email”</b> yazıp
-    e-postanıza gelen kodu girin.</span>
+    e-postanıza gelen kodu girin.</span><br>
+    <a class="d" href="arena-yardim:eposta" style="margin-top:10px">E-posta ile giriş (uygulama içinde)</a>
   </div>
 
   <div class="kutu">
@@ -3678,6 +3799,14 @@ function giris_penceresi_ac(adres) {
       if (buReddedildi || !google_red_mi(hedef)) return false;
       buReddedildi = true;
       gl('Google girişi reddedildi (gömülü tarayıcı politikası)');
+      // v3.115 — ÖLÇÜM: Google bu ortamda gömülü girişi kabul etmiyor (üç kipte
+      // de RED). Çalışan yol e-posta (Clerk "Continue with email" — ölçüldü).
+      // Pencere AÇILMAZ (tasarım: kullanıcı Google'ın sayfasında kalsın) ama
+      // çıkış yolu bildirilir — sessiz çıkmaz sokak olmasın.
+      try {
+        dialog_yerine_bildirim('Google girişi kabul edilmedi',
+          'Google, uygulama içi girişe izin vermiyor. Çalışan yol: çekmece ya da Yardım menüsünden "E-posta ile giriş" seçin.');
+      } catch { }
       // COZUM: red adresini sistem tarayicisinda ac — orada Google girisleri CALISIR.
       // Kullanici tarayicida giris yapip "Tarayıcıdan oturum aktar…" ile devam edebilir.
       let temiz = hedef;
@@ -3786,6 +3915,21 @@ function yardim_penceresi_goster() {
         olay.preventDefault();
         const ne = hedef.slice('arena-yardim:'.length);
         if (ne === 'kapat') { try { yardim_penceresi.close(); } catch { } }
+        else if (ne === 'eposta') {
+          olay.preventDefault();
+          // Çalışan yol: Google reddi yerine e-posta formunu uygulama içinde aç.
+          email_giris_ac((durum, neden) => {
+            if (durum === 'acildi') {
+              try { dialog_yerine_bildirim('E-posta ile giriş', 'Giriş formu açıldı; e-postanızı girin.'); } catch { }
+            } else {
+              try {
+                dialog_yerine_bildirim('E-posta ile giriş açılamadı',
+                  (neden || 'düğme bulunamadı') + ' — arena.ai sayfasını yenileyip tekrar deneyin.');
+              } catch { }
+            }
+          });
+          try { yardim_penceresi.close(); } catch { }
+        }
         else if (ne === 'tarayici') { harici_ac('https://arena.ai', 'yardım penceresi düğmesi'); }
         else if (ne === 'aktar') { olay.preventDefault(); tarayici_oturum_aktar(); try { yardim_penceresi.close(); } catch { } }
         return;

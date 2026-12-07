@@ -39,15 +39,26 @@ function hepsi() {
 }
 
 // `function ad(...) { ... }` gövdesini İLK tanımlayan dosyadan döndürür.
+// v3.115 — DÜZELTME: `async function ad(...)` tanımlarında "async" anahtarı
+// düşüyordu ("function ad(" arandığı için). Böyle bir işlev sandbox'ta
+// konulduğunda "await is only valid in async functions" ile ÇÖKÜYORDU.
+// Ölçüldü: testler/giris-yolu-test.js. Düzeltme: async ön eki korunur.
 function islev(ad, dosya) {
   for (const k of kaynaklar(dosya)) {
     const b = k.src.indexOf('function ' + ad + '(');
     if (b < 0) continue;
     let d = 0;
+    let son = -1;
     for (let j = k.src.indexOf('{', b); j < k.src.length; j++) {
       if (k.src[j] === '{') d++;
-      else if (k.src[j] === '}') { d--; if (d === 0) return k.src.slice(b, j + 1); }
+      else if (k.src[j] === '}') { d--; if (d === 0) { son = j + 1; break; } }
     }
+    if (son < 0) continue;
+    const govde = k.src.slice(b, son);
+    // Ön ekte "async " var mı? (tanım "async function ad(" ile başlıyorsa)
+    const onceki = k.src.slice(Math.max(0, b - 6), b);
+    if (/async\s+$/.test(onceki)) return 'async ' + govde;
+    return govde;
   }
   return null;
 }

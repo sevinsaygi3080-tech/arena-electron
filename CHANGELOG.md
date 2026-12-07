@@ -1,5 +1,48 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.115.0] — 2026-12-07
+### Bakım sürümü: Google girişinin ölü ucunda bırakılmıyor — çalışan yol uygulama içinden
+
+**1. Google girişi ölçüldü (üç kip) ve ÇALIŞAN yol bulundu**
+- Varsayılan (KİMLİKSİZ), `ARENA_CHROME_TAKLIDI=1` ve `ARENA_SADE=1` kipleri:
+  üçünde de Google **RED** → "Couldn't sign you in" (gömülü tarayıcı politikası).
+- arena.ai'ye erişim: her iki UA kipinde **sorunsuz** (bot duvarı YOK).
+- Clerk modalı **"Continue with Google"** ve **"Continue with email"**
+  düğmelerini **İKİSİNİ** birden içeriyor → **e-posta yolu çalışıyor**.
+- Doğrudan URL **yok**: `/sign-in`, `/sign-up`, `?sign-in=true`, `?modal=sign-in`
+  → dördü de ölü sayfa. Modal yalnız "Log In" düğmesine tıklanınca açılıyor.
+
+**2. "E-posta ile giriş" eylemi** — kullanıcıyı Google'ın ölü ucuna
+sürüklemek yerine çalışan yol uygulama içinden açılıyor:
+- `email_giris_ac()`: "Log In" → (Clerk modalı) → "Continue with email" → e-posta
+  formu. Bulunamazsa **açıkça** bildirilir (sessiz hata yok).
+- Erişim noktaları: çekmece menüsü, Yardım menüsü, rehber sayfasındaki düğme
+  (`arena-yardim:eposta`).
+- Google reddi anında kullanıcıya **bildirim** veriliyor: "çalışan yol: e-posta".
+
+Ölçüm: `giris-yolu-test` **25/25** — düğme seçimi **sahte DOM üzerinde gerçek
+tıklama** ile ölçülüyor (metin taraması değil); akış sırası ölçülüyor; menü
+erişilebilirliği ölçülüyor. Ayırt edicilik: 3 kırma ölçümünde test kırmızı
+(yanlış düğme / e-posta adımı atlanmış / menü öğesi devre dışı).
+
+**Uçtan uca (canlı site, uygulamanın gerçek kodu):**
+| | görünür e-posta alanı | Clerk modalı |
+|---|---|---|
+| akıştan önce | 0 | yok |
+| akıştan sonra | **1** | **var** ("Continue with Google OR … Continue with email") |
+
+**3. Kaynak kaybı kapatıldı** — ÖLÇÜLEN OLAY: `app/main.js` **üretilen** bir
+dosyadır (kaynak = `arena-ai-appimage.sh` heredoc'u). app/main.js üzerinde
+yapılan düzenlemeler `kaynak-esitle.js` çalıştırınca **siliniyordu**; v3.115
+geliştirmesinde altı düzenleme bu yüzden kayboldu (ölçüm: test "kaynaktan
+tik_betigi/email_giris_ac ayıklanamadı" diye kırmızı verdi — kayıp sessiz
+kalmadı). Yeni araç: **`testler/kaynak-geri-yaz.js`** (app/main.js →
+heredoc). Artık düzenleme kalıcıdır.
+
+**4. `kaynak-yardimci.js` hatası düzeltildi** — `islev()` ayıklarken
+`async` anahtarını düşürüyordu → sandbox'a konan async işlev "await is only
+valid in async functions" ile çöküyordu. Ölçüldü ve düzeltildi.
+
 ## [3.114.0] — 2026-12-07
 ### Bakım sürümü: görünmez çekmece artık "başarılı" sayılmıyor
 

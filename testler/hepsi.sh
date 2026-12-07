@@ -117,6 +117,7 @@ kos_node yanitsiz-pencere testler/yanitsiz-pencere-test.js
 kos_node pencere-kotasi testler/pencere-kotasi-test.js
 kos_node canary testler/canary-test.js
 kos_node cekmece testler/cekmece-test.js
+kos_node giris-yolu testler/giris-yolu-test.js
 kos_node electron-sha testler/electron-sha-test.js
 kos_node electron-devir testler/electron-devir-test.js
 

@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.6.1"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.116.0"
+BETIK_SURUM="3.117.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.4.1). Baska surumde kullanilmaz.
@@ -533,26 +533,64 @@ const URL_HEDEF = (() => {
 const ACILIS_ZAMANI = Date.now();
 
 // ---------------------------------------------------------------------------
-// Wayland / X11 secimi
+// Wayland / X11 secimi (v3.117)
 //
-// KDE Plasma + Wayland'de pencere yoneticisi bazi durumlarda uygulamayi
-// sonlandirabiliyor (gozlemlendi: pencere acilmadan surec kapaniyor).
-// Electron Wayland'i deneysel destekliyor; varsayilan olarak XWayland uzerinden
-// (X11) calistirmak daha kararli. ARENA_WAYLAND=1 ile Wayland zorlanabilir.
+// OLÇÜLDÜ (bu makine, KDE+Wayland, Electron 45.6.1, 2026-12-07 — 4 olcum):
+//   A) Probe (pencere + cekmece), XWayland: 12,3 sn yasadi, pencere acildi.
+//   B) Probe, YEREL WAYLAND: 12,3 sn yasadi, pencere acildi; pencere X11
+//      agacinda YOK -> gercek Wayland yuzeyi; cekmece SNI'a kayit oldu.
+//   C) GERCEK uygulama, yerel Wayland (izole profil): 30+ sn yasadi, cekmece
+//      olusturuldu, SNI'da 2 oge; cokme yok.
+//   D) --selftest: yerel Wayland 152/152, XWayland 152/152.
+// Eski gozlem ("KDE'de pencere acilmadan surec kapaniyor") guncel Electron'da
+// YENIDEN URETILEMIYOR. Bu yuzden varsayilan artak YEREL WAYLAND (daha iyi
+// olcekleme, XWayland kusurlari yok). Korumalar:
+//   ARENA_XWAYLAND=1 -> eski XWayland kipine KACIS (her seyin ustunde).
+//   ARENA_WAYLAND=1  -> Wayland zorla (eski davranis korundu).
+//   Pencere 10 sn icinde hic gorunur OLMAZSA -> tek seferlik XWayland dususu
+//   (asilma sinifina karsi; bkz. dusus_gerekli_mi).
 // ONEMLI: Wayland oturumunda X11'i ZORLAMAK, XWayland yoksa uygulamayi aninda olduruyor:
 //   "Missing X server or $DISPLAY / The platform failed to initialize. Exiting."
 // Bu yuzden X11 yalnizca gercekten bir X sunucusu varsa denenir; yoksa 'auto'.
 const WAYLAND_ISTENDI = process.env.ARENA_WAYLAND === '1';
+const XWAYLAND_ZORLANDI = process.env.ARENA_XWAYLAND === '1';
 const X_SUNUCUSU_VAR = !!(process.env.DISPLAY || '').trim();
 const WAYLAND_OTURUMU = !!(process.env.WAYLAND_DISPLAY || '').trim();
 // NOT: 'ozone-platform-hint' bu Electron surumunde X11'i secmeye devam ediyor;
 // bu yuzden acik '--ozone-platform' anahtari kullaniliyor.
-if (WAYLAND_ISTENDI || (!X_SUNUCUSU_VAR && WAYLAND_OTURUMU)) {
+
+// TEK KARAR NOKTASI (SAF fonksiyon — test edilebilir).
+// Canli Electron olmadan birim testiyle olculur (testler/arka-uc-test.js).
+//
+//   { waylandIsteniyor, xwaylandZorlandi, xSunucusuVar, waylandOturumu }
+//     -> { arkaUc: 'wayland' | 'x11' | 'varsayilan', neden: string }
+//
+// Sira:
+//   1. ARENA_XWAYLAND=1 -> 'x11' (kacis anahtari, her seyin ustunde)
+//   2. ARENA_WAYLAND=1  -> 'wayland' (zorla)
+//   3. Wayland oturumu  -> 'wayland' (YENI varsayilan — olculdu, bkz. yukari)
+//   4. X sunucusu       -> 'x11'
+//   5. ne X ne Wayland  -> 'varsayilan' (Electron kendi kararini verir)
+function arka_uc_karari(ortam) {
+  const o = ortam || {};
+  if (o.xwaylandZorlandi) return { arkaUc: 'x11', neden: 'ARENA_XWAYLAND=1 (kacis anahtari)' };
+  if (o.waylandIsteniyor) return { arkaUc: 'wayland', neden: 'ARENA_WAYLAND=1 (zorla)' };
+  if (o.waylandOturumu) return { arkaUc: 'wayland', neden: 'Wayland oturumu -> yerel Wayland (varsayilan)' };
+  if (o.xSunucusuVar) return { arkaUc: 'x11', neden: 'X sunucusu var, Wayland yok' };
+  return { arkaUc: 'varsayilan', neden: 'ne X ne Wayland -> Electron varsayilani' };
+}
+
+const ARKA_UC = arka_uc_karari({
+  waylandIsteniyor: WAYLAND_ISTENDI,
+  xwaylandZorlandi: XWAYLAND_ZORLANDI,
+  xSunucusuVar: X_SUNUCUSU_VAR,
+  waylandOturumu: WAYLAND_OTURUMU,
+});
+if (ARKA_UC.arkaUc === 'wayland') {
   app.commandLine.appendSwitch('ozone-platform', 'wayland');
-} else if (X_SUNUCUSU_VAR) {
+} else if (ARKA_UC.arkaUc === 'x11') {
   app.commandLine.appendSwitch('ozone-platform', 'x11');
 }
-// (Ne X ne Wayland varsa varsayilana birakilir.)
 app.commandLine.appendSwitch('disable-features', 'UseChromeOSDirectVideoDecoder');
 // Acilistan sonraki bu sure boyunca ana pencere arena.ai DISINA cikamaz.
 const ACILIS_KORUMA_MS = 12000;
@@ -2191,6 +2229,71 @@ function pencere_gizlenmeli(cekmeceVar, gorunur) {
   if (!cekmeceVar) return false;
   if (gorunur === false) return false;
   return true;                 // null (ölçülemedi) → mevcut davranış korunur
+}
+
+// ---------------------------------------------------------------------------
+// ARKA UÇ DÜŞÜŞ NÖBETÇİSİ (v3.117)
+//
+// SENARYO: yerel Wayland'de pencere HİÇ görünür olmaz (asılma sınıfı).
+//   dusus_gerekli_mi() SAF karar: yalnizca
+//     arkaUc === 'wayland' VE pencere HİÇ gorulmedi VE dusus denenmedi → true.
+//   Neden "hiç görülmedi"? Kullanıcı pencereyi 10 sn içinde çekmeceye
+//   küçülttüyse o GÖRÜNDÜ sayılır → yanlış düşüş tetiklenmez.
+//   Tek seferlik: dusuştan sonra ARENA_XWAYLAND=1 kurulur; çocuk süreçte
+//   karar 'x11' olur → ikinci düşüş olamaz (döngü yok).
+// Kapsam sınırını dürüstçe not etmek gerek: süreç ÇÖKERSE (process exit)
+// bu nöbetçi çalışamaz — o sınıf için uygulama-içi koruma yok (XWayland
+// varsayılanında da aynıydı; regresyon değil).
+// Ölçüm: varsayılan 10 sn; bu ölçümün altında normal açılış (ölçüldü: <2 sn).
+// ---------------------------------------------------------------------------
+const ARKA_UC_NOBET_BEKLEME_MS = 10000;
+let arka_uc_gozlendi = false;
+let arka_uc_nobet_kuruldu = false;
+
+function dusus_gerekli_mi(arkaUc, birKezGorundu, dususDenendi) {
+  if (arkaUc !== 'wayland') return false;
+  if (birKezGorundu === true) return false;
+  if (dususDenendi === true) return false;
+  return true;
+}
+
+function arka_uc_nobetci_kur() {
+  if (arka_uc_nobet_kuruldu) return;
+  arka_uc_nobet_kuruldu = true;
+  if (SELFTEST || TANI || TANI_MENU || TANI_AKIS || TANI_GIRIS || TANI_PENCERE) return;
+  if (!pencere || pencere.isDestroyed()) return;
+  try {
+    pencere.once('show', () => { arka_uc_gozlendi = true; });
+  } catch { }
+  const bekle = setTimeout(() => {
+    if (dusus_gerekli_mi(ARKA_UC.arkaUc, arka_uc_gozlendi, XWAYLAND_ZORLANDI)) {
+      arka_uc_dususu_calistir();
+    }
+  }, ARKA_UC_NOBET_BEKLEME_MS);
+  try { bekle.unref(); } catch { }
+}
+
+function arka_uc_dususu_calistir() {
+  const hedef = process.env.APPIMAGE;
+  gl('arka uc: yerel Wayland pencere gostermedi -> XWayland dususu deneniyor');
+  if (!hedef || !fs.existsSync(hedef)) {
+    const neden = 'Pencere görünür olmadı. Uygulamayı kapatıp ARENA_XWAYLAND=1 ile açmayı deneyin.';
+    dialog_yerine_bildirim('Pencere açılmadı', neden + ' (XWayland kipi: ARENA_XWAYLAND=1)');
+    return { basarili: false, neden: neden };
+  }
+  try {
+    try { cikis_niyeti_ayarla(); } catch { }
+    process.env.ARENA_XWAYLAND = '1';
+    yeni_sureci_baslat(hedef, '');
+    gl('arka uc: XWayland dusus suresi baslatildi: ' + hedef);
+    app.quit();
+    return { basarili: true };
+  } catch (e) {
+    const neden = 'arka uc dususu: ' + ((e && e.message) || e);
+    gl(neden);
+    dialog_yerine_bildirim('Pencere açılmadı', neden + ' — ARENA_XWAYLAND=1 ile açmayı deneyin.');
+    return { basarili: false, neden: neden };
+  }
 }
 
 function pencereyi_gizle() {
@@ -4351,6 +4454,7 @@ function pencere_olustur() {
   // aynı kod yolu. (Önceden yalnız burada vardı; diğerleri çıplak bekliyordu.)
   gorunurluk_emniyeti_kur(pencere);
   pencere_yanit_izle(pencere);
+  arka_uc_nobetci_kur();
 
   // -------------------------------------------------------------------------
   // Kapatma davranışı: pencere kapanınca uygulama kapanmaz → çekmeceye küçülür
@@ -4630,9 +4734,9 @@ function tani_calistir() {
   ekle('Platform', process.platform + ' ' + process.arch);
   ekle('GÖRÜNTÜ (DISPLAY)', process.env.DISPLAY || '(yok — Wayland/X11?)');
   ekle('WAYLAND_DISPLAY', process.env.WAYLAND_DISPLAY || '(yok)');
-  ekle('Pencere arka ucu', (WAYLAND_ISTENDI || (!X_SUNUCUSU_VAR && WAYLAND_OTURUMU))
-    ? 'Wayland' + (WAYLAND_ISTENDI ? ' (ARENA_WAYLAND=1)' : ' (X sunucusu yok)')
-    : X_SUNUCUSU_VAR ? 'X11 / XWayland' : 'Electron varsayılanı');
+  ekle('Pencere arka ucu', ARKA_UC.arkaUc === 'wayland' ? 'Wayland (yerel) — ' + ARKA_UC.neden
+    : ARKA_UC.arkaUc === 'x11' ? 'X11 / XWayland — ' + ARKA_UC.neden
+    : 'Electron varsayılanı — ' + ARKA_UC.neden);
   ekle('Oturum türü', process.env.XDG_SESSION_TYPE || '(bilinmiyor)');
   ekle('Masaüstü', [process.env.XDG_CURRENT_DESKTOP, process.env.DESKTOP_SESSION].filter(Boolean).join(' / ') || '(bilinmiyor)');
   ekle('GPU hızlandırma', GPU_ACIK ? 'AÇIK (ARENA_GPU=1)' : 'kapalı (varsayılan)');

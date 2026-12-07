@@ -1,5 +1,37 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.117.0] — 2026-12-07
+### Bakım sürümü: varsayılan arka uç yerel Wayland (ölçüldü)
+
+**1. Varsayılan pencere arka ucu: XWayland → YEREL WAYLAND** — eski varsayılan
+Wayland oturumlarında bile XWayland'i (X11) zorluyordu; gerekçe "KDE'de
+pencere açılmadan süreç kapanıyor" gözlemiydi (güncel olmayan Electron'dan).
+
+ÖLÇÜM (bu makine, KDE+Wayland, Electron 45.6.1):
+
+| Ölçüm | XWayland | Yerel Wayland |
+|---|---|---|
+| Probe (pencere+çekmece), 12 sn | yaşadı, açıldı | yaşadı, açıldı |
+| Pencere yüzeyi | X11 (xwininfo'da var) | **Wayland** (X11 ağacında YOK) |
+| Çekmece (SNI) | kayıt oldu | kayıt oldu |
+| Gerçek uygulama, izole profil, 30+ sn | — | yaşadı, çökme yok |
+| --selftest | 152/152 | 152/152 |
+
+Eski gözlem YENİDEN ÜRETİLEMİYOR. Varsayılan artık yerel Wayland (ölçekleme,
+XWayland kusurları yok). Korumalar:
+- **ARENA_XWAYLAND=1** → eski XWayland kipine kaçış (her şeyin üstünde).
+- **ARENA_WAYLAND=1** → Wayland zorla (eski davranış korundu).
+- **Düşüş nöbetçisi**: pencere 10 sn içinde HİÇ görünmezse tek seferlik
+  XWayland düşüşü (`yeni_sureci_baslat` kalıbı; çocuk süreçte ARENA_XWAYLAND=1
+  kurulur → döngü yok). Kapsam sınırı: süreç ÇÖKERSE bu nöbetçi çalışamaz
+  (XWayland varsayılanında da aynıydı — regresyon değil).
+- Tek karar noktası `arka_uc_karari()` (SAF fonksiyon); `--tani` arka ucu
+  merkezi karardan gösterir.
+
+Ölçüm: `arka-uc-test` **23/23** — karar matrisi (Wayland/X11/ne X ne
+Wayland/kaçış önceliği) + düşüş kararları + kaynak sözleşmesi. Ayırt
+edicilik: 3 kırma ölçümünde test kırmızı.
+
 ## [3.116.0] — 2026-12-07
 ### Bakım sürümü: Electron nöbetçisi artık ölçüyor, varsayılan dal güncel
 

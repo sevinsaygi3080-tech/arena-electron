@@ -44,6 +44,57 @@ gizli hata ortaya çıktı:
 (doğrula + kur + 60 sn boşta devir) 124 ile düşüyordu. E2E için
 `ARENA_E2E_TIMEOUT` (varsayılan 900 sn).
 
+**5. `app/indirme-yonetici.js` üründe ESKİ kopyaydı (ölçülen ürün hatası).**
+Paketleme, modülü `arena-ai-appimage.sh` içindeki `INDIRMEYONETICI` heredoc'undan
+üretir; depodaki `app/` kopyası ise testlerin okuduğu dosyadır. İki kaynak
+sürüklendi:
+
+| Dosya | Bayt | "menüden seçilen indirme klasörü" bloğu |
+|---|---|---|
+| betik heredoc'u (PAKETLENEN) | 12142 | **YOK** |
+| `app/indirme-yonetici.js` (test edilen) | 12600 | var |
+
+Sonuç: kullanıcı menüden indirme klasörünü seçiyor, `main.js` ayarı
+`~/.local/share/arena-ai/indirme-klasoru.json` dosyasına yazıyor, ama indirme
+yöneticisi bu dosyayı **hiç okumuyordu** → indirmeler seçilen klasöre değil
+XDG/İndirilenler'e gidiyordu. `indirme-yonetici-test` 16/16 yeşildi, çünkü
+paketlenmeyen kopyayı ölçüyordu.
+
+Düzeltme: `app/indirme-yonetici.js` de artık **üretilen** dosya
+(`testler/kaynak-esitle.js` heredoc'tan üretir); `kaynak-test` bayt farkı
+kalırsa kırmızı; C2 (paket birebirlik) artık **paketlenen tüm JS dosyalarını**
+kaynakla karşılaştırıyor. Yeni davranış testleri: seçilen klasör XDG'yi
+geçersiz kılıyor, bozuk ayar dosyası ve var olmayan klasör sessizce yok
+sayılıyor (`indirme-yonetici-test` 16 → **19/19**).
+
+**6. Canlı güncelleme testi ile ürün FARKLI KAYNAKTAN okuyordu (ölçüldü).**
+`electron-canli` hedefi `npm view electron version` (npm `latest` etiketi) ile
+seçiyordu; ürün ise GitHub `api/repos/electron/electron/releases/latest`
+adresini okuyor. İkisi ayrıştığında test, ürünün hiç hedeflemediği sürümü
+beklediği için YANLIŞ KIRMIZI veriyordu.
+
+| Kaynak | Sürüm |
+|---|---|
+| npm `latest` (testin okuduğu) | 45.6.1 |
+| GitHub releases/latest (ÜRÜNÜN okuduğu) | 45.6.2 |
+
+Ölçüm: aynı geçici dizinde uygulama günlüğü "Electron 45.6.2 kullanıcı
+dizinine kuruldu" → "boşta devir — yeni sürüm başlatıldı" → yeni süreç
+`Electron 45.6.2` ile açıldı. Yani zincir ÇALIŞIYORDU, test 3/11 diyordu.
+Artık test ürünle AYNI kaynaktan okuyor (`e2e_kanal_electron_surumu`; npm
+yalnız yedek) → **11/11** (hedef 45.6.2).
+
+Ayrıca bir iddia ölçümle gevşetildi: "kanal yeni sürümü gördü" satırı,
+önbellek isabetinde tekrar yazılmıyor (ürün kurulmuşken günlükte yoktu).
+İddia artık "görüldü **ya da** kuruldu" — zayıflatılmış değil, ürünün
+gerçek davranışına uydurulmuş; geri kalan 10 ölçüm zinciri uçtan uca sınıyor.
+**Kırma ölçümü (yeni):**
+- Ayar bloğu heredoc'tan çıkarıldı → üretilen dosya + `indirme-yonetici-test`
+  **18/19** (yalnız öncelik testi kırmızı, doğru davranış).
+- `app/indirme-yonetici.js`'e tek bayt eklendi → `kaynak-test` **14/15**
+  ("app 12609 bayt, kaynak 12599") — sürüklenme bir daha sessiz kalamaz.
+- C2, düzeltme öncesi derlemeye karşı: **93/94** — tek kırmızı
+  "paketlenen indirme-yonetici.js kaynakla BİREBİR AYNI — 12599 vs 12142".
 **Kırma ölçümü** (testlerin gerçekten ölçtüğünün kanıtı):
 - Sahte kasa: `electron-v45.6.2-linux-x64.zip` adıyla **45.4.1** zip'i kondu →
   `electron-devir-gercek` **3/6**: günlük "Electron 45.4.1" diyor, beklenen

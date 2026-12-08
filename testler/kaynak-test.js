@@ -9,7 +9,7 @@
 // =============================================================================
 const fs = require('node:fs');
 const path = require('node:path');
-const { uret } = require('./kaynak-esitle.js');
+const { uret, indirmeUret } = require('./kaynak-esitle.js');
 
 let hata = 0, toplam = 0;
 const kk = (ad, ok, ek) => {
@@ -49,6 +49,35 @@ if (!fs.existsSync(APP_MAIN)) {
     kk('app/main.js sözdizimi geçerli', true);
   } catch (e) {
     kk('app/main.js sözdizimi geçerli', false, String(e.message).slice(0, 80));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// v3.118 — İKİNCİ ÜRETİLEN DOSYA: app/indirme-yonetici.js
+// ÖLÇÜLEN SÜRÜKLENME: app/ kopyası 12600 bayt (kullanıcı ayarı bloğu VAR),
+// betikteki heredoc 12142 bayt (YOK). Paketlenen ürün heredoc'u taşıdığı için
+// v3.117.0 AppImage'inde "indirme klasörünü menüden seç" ayarı HİÇ OKUNMUYORDU.
+// ---------------------------------------------------------------------------
+const APP_INDIRME = path.join(KOK, 'app', 'indirme-yonetici.js');
+const beklenenIndirme = indirmeUret();
+kk('heredoc\'tan indirme-yonetici.js üretilebiliyor', beklenenIndirme.length > 5000,
+  beklenenIndirme.length + ' bayt');
+
+if (!fs.existsSync(APP_INDIRME)) {
+  kk('app/indirme-yonetici.js var', false, 'dosya yok — "node testler/kaynak-esitle.js" çalıştırın');
+} else {
+  const gercekIndirme = fs.readFileSync(APP_INDIRME, 'utf8');
+  kk('app/indirme-yonetici.js KAYNAKLA BİREBİR AYNI', gercekIndirme === beklenenIndirme,
+    'app ' + Buffer.byteLength(gercekIndirme, 'utf8') + ' bayt, kaynak ' +
+    Buffer.byteLength(beklenenIndirme, 'utf8') + ' bayt (fark ' +
+    (beklenenIndirme.length - gercekIndirme.length) + ') — "node testler/kaynak-esitle.js" çalıştırın');
+  kk('indirme-yonetici.js kullanıcı ayarını okuyor (kaybolmasın)',
+    gercekIndirme.includes('indirme-klasoru.json') && gercekIndirme.includes('function indirmeDiziniBul('));
+  try {
+    require('node:child_process').execFileSync('node', ['--check', APP_INDIRME], { stdio: 'pipe' });
+    kk('app/indirme-yonetici.js sözdizimi geçerli', true);
+  } catch (e) {
+    kk('app/indirme-yonetici.js sözdizimi geçerli', false, String(e.message).slice(0, 80));
   }
 }
 

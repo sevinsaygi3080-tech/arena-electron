@@ -6871,14 +6871,24 @@ function dosyaAdiTemizle(ad) {
 }
 
 // ---------------------------------------------------------------------------
-// İndirme klasörü: XDG -> user-dirs.dirs -> Electron -> yaygın adlar
-//   NOT: XDG_DOWNLOAD_DIR doğrudan process.env'den okunur. Eskiden
-//   execSync('echo $XDG_DOWNLOAD_DIR') kullanılıyordu; bu bir kabuk çağrısıydı
-//   ve ortam değişkeni komut ikamesi içeriyordu.
+// İndirme klasörü: KULLANICI AYARI -> XDG -> user-dirs.dirs -> Electron -> yaygın adlar
+//   KULLANICI AYARI: ~/.local/share/arena-ai/indirme-klasoru.json (menüden seçilir)
 // ---------------------------------------------------------------------------
 function indirmeDiziniBul() {
   const ev = os.homedir();
   const adaylar = [];
+
+  // 1) Kullanıcı menüden belirlediği varsayılan indirme klasörü (öncelikli)
+  try {
+    const veri = process.env.XDG_DATA_HOME || path.join(ev, '.local', 'share');
+    const ayarDosya = path.join(veri, 'arena-ai', 'indirme-klasoru.json');
+    const icerik = fs.readFileSync(ayarDosya, 'utf8');
+    const nesne = JSON.parse(icerik);
+    if (nesne && nesne.dizin) {
+      const mutlak = path.resolve(String(nesne.dizin));
+      if (fs.statSync(mutlak).isDirectory()) return mutlak;
+    }
+  } catch { /* ayar dosyası yok veya bozuk -> sonraki aday */ }
 
   if (process.env.XDG_DOWNLOAD_DIR) {
     adaylar.push(String(process.env.XDG_DOWNLOAD_DIR).replace(/\$\{?HOME\}?/g, ev));

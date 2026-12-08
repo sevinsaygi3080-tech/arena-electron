@@ -23,18 +23,32 @@ const BETIK = path.join(KOK, 'arena-ai-appimage.sh');
 const HEDEF = path.join(KOK, 'app', 'main.js');
 const PUB = path.join(KOK, 'anahtarlar', 'arena-ai.pub');
 
-function heredocCikar(betikYolu) {
+function heredocCikar(betikYolu, dosya, etiket) {
   const satirlar = fs.readFileSync(betikYolu, 'utf8').split('\n');
-  const b = satirlar.findIndex((l) => l.startsWith('cat > "$BUILD_CTX/main.js" <<'));
-  const e = satirlar.findIndex((l, i) => i > b && l === 'MAINJS');
+  const b = satirlar.findIndex((l) => l.startsWith('cat > "$BUILD_CTX/' + dosya + '" <<'));
+  const e = satirlar.findIndex((l, i) => i > b && l === etiket);
   if (b < 0 || e < 0) {
-    throw new Error('main.js heredoc bulunamadı: ' + betikYolu);
+    throw new Error(dosya + ' heredoc bulunamadı: ' + betikYolu);
   }
   return satirlar.slice(b + 1, e).join('\n');
 }
 
+// v3.118 — İKİNCİ ÜRETİLEN DOSYA: app/indirme-yonetici.js de heredoc'tan gelir.
+// ÖLÇÜLEN HATA: iki kaynak sürüklendi. app/ kopyasında "kullanıcı ayarı
+// (indirme-klasoru.json) önce okunur" bloğu vardı, betikteki heredoc'ta YOKTU;
+// paketlenen ürün heredoc'u taşıdığı için o özellik v3.117.0 AppImage'inde
+// HİÇ YOKTU (ölçüm: paket içi indirme-yonetici.js 12142 bayt, app/ 12600).
+// Artık o da üretilir → bir daha sessizce ayrışamaz.
+const HEDEF_INDIRME = path.join(KOK, 'app', 'indirme-yonetici.js');
+
+function indirmeUret() {
+  const m = heredocCikar(BETIK, 'indirme-yonetici.js', 'INDIRMEYONETICI');
+  if (!m.trim()) throw new Error('indirme-yonetici.js heredoc boş');
+  return m;
+}
+
 function uret() {
-  let m = heredocCikar(BETIK);
+  let m = heredocCikar(BETIK, 'main.js', 'MAINJS');
 
   if (!fs.existsSync(PUB)) throw new Error('genel anahtar yok: ' + PUB);
   const anahtar = fs.readFileSync(PUB, 'utf8').split('\n')[1].trim();
@@ -63,6 +77,17 @@ if (require.main === module) {
       (eski === null ? 'yeni dosya'
         : (Buffer.byteLength(eski, 'utf8') + ' → ' + Buffer.byteLength(icerik, 'utf8') + ' bayt')));
   }
+
+  const indirme = indirmeUret();
+  const indirmeEski = fs.existsSync(HEDEF_INDIRME) ? fs.readFileSync(HEDEF_INDIRME, 'utf8') : null;
+  if (indirmeEski === indirme) {
+    console.log('app/indirme-yonetici.js GÜNCEL (' + Buffer.byteLength(indirme, 'utf8') + ' bayt) — değişiklik yok');
+  } else {
+    fs.writeFileSync(HEDEF_INDIRME, indirme);
+    console.log('app/indirme-yonetici.js kaynaktan üretildi: ' +
+      (indirmeEski === null ? 'yeni dosya'
+        : (Buffer.byteLength(indirmeEski, 'utf8') + ' → ' + Buffer.byteLength(indirme, 'utf8') + ' bayt')));
+  }
 }
 
-module.exports = { uret, heredocCikar };
+module.exports = { uret, indirmeUret, heredocCikar };

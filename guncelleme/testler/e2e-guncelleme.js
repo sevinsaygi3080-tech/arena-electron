@@ -466,9 +466,10 @@ if (fs.existsSync(staging)) {
 console.log('\n--- C2) Gerçek paket içeriği ---');
 const PAKET_YOL = path.join('output', 'work', 'squashfs-root', 'usr', 'lib', 'arena-ai',
   'resources', 'app', 'main.js');
-let pak = null, kaynakEtiket = null;
+let pak = null, kaynakEtiket = null, pakDizin = null;
 if (fs.existsSync(path.join(KOK, PAKET_YOL))) {
   pak = fs.readFileSync(path.join(KOK, PAKET_YOL), 'utf8');
+  pakDizin = path.dirname(path.join(KOK, PAKET_YOL));
   kaynakEtiket = PAKET_YOL;
 } else if (process.env.ARENA_E2E_AYIKLA === '1') {
   // AppImage'ı FUSE olmadan çıkar: --appimage-extract (267 MB, ~1 dk)
@@ -479,7 +480,7 @@ if (fs.existsSync(path.join(KOK, PAKET_YOL))) {
     const r = cp.spawnSync('bash', ['-c', 'cd ' + JSON.stringify(tmp) + ' && ' +
       JSON.stringify(ai) + ' --appimage-extract >/dev/null 2>&1'], { shell: false });
     const yol = path.join(tmp, 'squashfs-root', 'usr', 'lib', 'arena-ai', 'resources', 'app', 'main.js');
-    if (fs.existsSync(yol)) { pak = fs.readFileSync(yol, 'utf8'); kaynakEtiket = 'AppImage (canlı çıkarım)'; }
+    if (fs.existsSync(yol)) { pak = fs.readFileSync(yol, 'utf8'); pakDizin = path.dirname(yol); kaynakEtiket = 'AppImage (canlı çıkarım)'; }
     else { not('AppImage çıkarılamadı (çıkış ' + r.status + ') — C2 atlandı'); }
     process.on('exit', () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { } });
   } else not('AppImage yok — C2 atlandı');
@@ -509,19 +510,53 @@ if (pak) {
   kontrol('paketlenmiş ikilide guncelleme_yeniden_baslat tanımlı',
     /function guncelleme_yeniden_baslat\(/.test(pak));
   kontrol('paketlenmiş ikilide $APPIMAGE yolu kullanılıyor', /process\.env\.APPIMAGE/.test(pak));
-  for (const f of ['guncelleme_kaynagi_oku', 'guncelleme_paketi_hazirla', 'guncelleme_atomik_yerlestir']) {
-    kontrol('paketlenmiş ikilide ' + f + ' var', pak.includes('function ' + f + '('));
+  // v3.118 — ÖLÇÜLEN SÜRÜKLENME: akış işlevleri v3.105'te app/guncelleme-io.js'e
+  // TAŞINDI; bu blok hâlâ main.js'te `function guncelleme_kaynagi_oku(` arıyordu
+  // → C2 yalnız ARENA_E2E_AYIKLA=1 ile koştuğu için aylarca bayat kaldı.
+  // Artık paket içindeki TÜM uygulama JS'leri okunur (tek dosyaya bakılmaz).
+  //
+  // AYRICA ÖLÇÜLEN GERÇEK ÜRÜN HATASI: paketlenen indirme-yonetici.js, depodaki
+  // app/indirme-yonetici.js'ten ESKİYDİ (12142 vs 12600 bayt; "menüden seçilen
+  // indirme klasörü" bloğu pakette YOKTU). Bu yüzden iddia artık "kesit" değil,
+  // PAKETLENEN DOSYALARIN KAYNAKLA BİREBİR AYNILIĞI.
+  // pakDizin: iki okuma yolundan (work dizini / canlı çıkarım) birinde kurulur.
+  const MODULLER = ['preload.js', 'indirme-yonetici.js', 'blake2b.js',
+    'guncelleme-cekirdek.js', 'guncelleme-io.js', 'surum.js'];
+  let pakTumu = pak;
+  for (const f of MODULLER) {
+    const yol = path.join(pakDizin, f);
+    if (fs.existsSync(yol)) pakTumu += '\n' + fs.readFileSync(yol, 'utf8');
   }
-  const kesit = (metin) => {
-    const b = metin.indexOf('function guncelleme_kaynagi_oku(');
-    const e = metin.indexOf('function guncelleme_menuyu_guncelle');
-    if (b < 0) return null;
-    return metin.slice(b, e > b ? e : b + 6000);
-  };
-  const k1 = kesit(main), k2 = kesit(pak);
-  kontrol('app/main.js ile paketlenmiş akış kodu BİREBİR aynı', k1 !== null && k1 === k2,
-    k1 === null || k2 === null ? 'kesit alınamadı' : (k1.length + ' vs ' + k2.length + ' bayt'));
-}
+  for (const f of ['guncelleme_kaynagi_oku', 'guncelleme_paketi_hazirla', 'guncelleme_atomik_yerlestir']) {
+    kontrol('paketlenmiş ikilide ' + f + ' var (tüm JS dosyalarında)', pakTumu.includes('function ' + f + '('));
+  }
+  // v3.118 ÖLÇÜMÜ: ilk iddia bayt-eşitliğiydi ve YANLIŞ KIRMIZI verdi
+  // ('12599 vs 12600 bayt', tek fark DOSYA SONU satır sonu): heredoc'tan üretilen
+  // app/ kopyası satır sonuyla biter, paketleyici `cp` ettiği için paket sonu
+  // yoktur. İçerik aynıdır. Doğru iddia: sondaki satır sonu dışında AYNI.
+  const norm = (t) => t.replace(/[\r\n]+$/, '');
+  for (const f of MODULLER) {
+    const kaynakYol = path.join(KOK, 'app', f);
+    const pakYol2 = path.join(pakDizin, f);
+    const a = fs.existsSync(kaynakYol) ? fs.readFileSync(kaynakYol, 'utf8') : null;
+    const b = fs.existsSync(pakYol2) ? fs.readFileSync(pakYol2, 'utf8') : null;
+    kontrol('paketlenen ' + f + ' kaynakla AYNI (satır sonu hariç)', !!a && !!b && norm(a) === norm(b),
+      !a ? 'kaynak yok' : (!b ? 'pakette yok' : (a.length + ' vs ' + b.length + ' bayt')));
+  }
+  // main.js: derleme yer tutucuları GERÇEK değerlerle değiştirir → iddia,
+  // "yer tutucular doldurulmuş kaynak == paket" (sondaki boş satır normalize).
+  const alan = (re) => { const m = re.exec(pak); return m ? m[1] : null; };
+  const anahtarId = alan(/const ARENA_AYNA_MANIFEST_ID = '([^']*)';/);
+  const imzaId = alan(/const ARENA_AYNA_MANIFEST_IMZA_ID = '([^']*)';/);
+  const eRepo = alan(/const ARENA_ELECTRON_REPO = process\.env\.ARENA_ELECTRON_REPO \|\| '([^']*)';/);
+  let beklenen = main;
+  if (anahtarId !== null) beklenen = beklenen.split('__ARENA_AYNA_MANIFEST_ID__').join(anahtarId);
+  if (imzaId !== null) beklenen = beklenen.split('__ARENA_AYNA_MANIFEST_IMZA_ID__').join(imzaId);
+  if (eRepo !== null) beklenen = beklenen.split('__ARENA_ELECTRON_REPO__').join(eRepo);
+  const kirp = (t) => t.replace(/\s+$/, '');
+  kontrol('app/main.js ile paketlenmiş main.js BİREBİR AYNI (yer tutucular doldurulmuş)',
+    kirp(beklenen) === kirp(pak),
+    kirp(beklenen).length + ' vs ' + kirp(pak).length + ' bayt');}
 
 temizle();
 // Dışa yazım denetimi: test süresince ~/.bashrc DEĞİŞMEMELİ (traversal hedefi).

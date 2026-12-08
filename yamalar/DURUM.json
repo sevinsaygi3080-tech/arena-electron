@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-08T10:29:54.466Z",
+  "tarih": "2026-12-08T21:41:49.878Z",
   "yigin": [
     1,
     2,
@@ -50,16 +50,16 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 29391,
-      "md5": "c99b61b2125da504676201bb96ea2653"
+      "boyut": 32349,
+      "md5": "6d192ae846c66241707d77bb8a328ca1"
     },
     "app/main.js": {
       "boyut": 305566,
       "md5": "73d144858c311df992eb06aa15421577"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 419668,
-      "md5": "a7b6dd2a9619f93e71f33ce24561b3ce"
+      "boyut": 420126,
+      "md5": "4fa532ed229cf7cc810ec36b9b913597"
     },
     "derle-kapisi.sh": {
       "boyut": 6458,
@@ -86,8 +86,8 @@
       "md5": "8d759612ba0b0920a482bc3c2c0ed901"
     },
     "guncelleme/testler/e2e-guncelleme.js": {
-      "boyut": 28163,
-      "md5": "a4580b32ba314c0ff6f8163be09c18e1"
+      "boyut": 30761,
+      "md5": "6df8a948436d9a9f1bd7c6a27d8d6ed7"
     },
     "guncelleme/testler/e2e-guncelleme.sh": {
       "boyut": 1290,
@@ -146,8 +146,8 @@
       "md5": "b066a86560d2f4fc94d79413c992eebb"
     },
     "testler/electron-canli-guncelleme-test.sh": {
-      "boyut": 8320,
-      "md5": "db6c873a84b054fda7f0a0a385ac7928"
+      "boyut": 9402,
+      "md5": "9f2d90b3756dae87902553ab2a707c2f"
     },
     "testler/electron-devir-gercek-test.sh": {
       "boyut": 8130,

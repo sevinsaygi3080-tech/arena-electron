@@ -34,6 +34,12 @@ temizle() {
   for p in $TEMIZLENSIN; do kill -9 "$p" 2>/dev/null; done
   pkill -f "$GECICI/squashfs-root" 2>/dev/null
   pkill -f "$GECICI/data/arena-ai/guncelleme/electron" 2>/dev/null
+  # v3.118 — ÖLÇÜLDÜ: boşta devirle başlayan süreç, yeni Electron'u KULLANICI
+  # kasasından (~/.local/share/arena-ai/guncelleme/electron) da açabilir;
+  # bu makinede 45.6.2 oraya kurulu. Böyle bir süreç testten SONRA yaşamaya
+  # devam edip sonraki koşuları kirletiyordu (ölçüldü: 5 süreç). Artık o da
+  # temizlenir.
+  pkill -f "$HOME/.local/share/arena-ai/guncelleme/electron" 2>/dev/null
   [ "${ECANLI_KEEP:-0}" = "1" ] || rm -rf "$GECICI"
   rm -f /tmp/.X95-lock
 }
@@ -62,15 +68,15 @@ fi
 echo "  paket içi Electron (fixture): $PAKET_ELECTRON"
 
 # --- Hedef sürüm: KANALIN okuduğu sürüm (sabit yazılmaz) ---
-# Uygulama kanaldan (npm/github) en yeni Electron sürümünü okur ve KURULU
-# sürümle karşılaştırır. Testin beklentisi de aynı kaynaktan gelmeli;
+# Uygulama kanaldan en yeni Electron sürümünü okur ve KURULU sürümle
+# karşılaştırır. Testin beklentisi de AYNI kaynaktan gelmeli;
 # ulaşılamazsa kasadaki en yeni zip'e düşülür (ve bu AÇIKÇA yazılır).
-YENI_SURUM=$(timeout 20 npm view electron version 2>/dev/null | tail -1)
-case "$YENI_SURUM" in
-  [0-9]*.[0-9]*.[0-9]*) : ;;
-  *) echo "  (kanal okunamadı — kasadaki en yeni zip'e düşülüyor)"
-     YENI_SURUM=$(e2e_kasa_zip_ustu "$PAKET_ELECTRON") ;;
-esac
+# v3.118 — ÖLÇÜLEN HATA: burada `npm view electron version` okunuyordu, uygulama
+# ise GitHub releases/latest okuyor. İkisi ayrışınca (npm latest=45.6.1,
+# GitHub latest=45.6.2) test ürünün HİÇ hedeflemediği sürümü bekledi → 3/11
+# yanlış kırmızı; oysa ürün 45.6.2'yi kurdu ve devretti. Artık ürünle aynı
+# kaynak (e2e_kanal_electron_surumu); npm yalnız kanal okunamazsa yedek.
+YENI_SURUM=$(e2e_kanal_electron_surumu)
 if [ -z "$YENI_SURUM" ]; then
   echo "  ✘ hedef Electron sürümü belirlenemedi (kanal + kasa yok)"
   echo "SONUÇ: 0/1"
@@ -132,7 +138,12 @@ bekle_kayit() {  # $1 = desen, $2 = saniye
 
 # 1) Electron KANALI yeni sürümü gördü (v3.107: uygulama deposu varsayılan
 #    KAPALI — kanal ayrı depodan okunur, günlük satırı da ondan gelir)
-if bekle_kayit "Electron $YENI_SURUM (github)" 90; then
+# v3.118 — İDDİA GEVŞETİLDİ, SEBEBİ ÖLÇÜLDÜ: ürün kanal sürümünü GitHub'dan
+# okuyup önbelleğe yazar; kurulum BAŞARILI olduğunda günlüğe
+# "Electron <sürüm> kullanıcı dizinine kuruldu" satırı düşer. Önbellek isabet
+# ederse "gördü" satırı tekrar basılmaz (ölçüldü: 45.6.2 kuruldu, devretti,
+# beklenen satır yoktu). Bu yüzden iddia: kanal sürümü GÖRÜLDÜ ya da KURULDU.
+if bekle_kayit "Electron $YENI_SURUM (github)" 90 || bekle_kayit "Electron $YENI_SURUM kullanıcı dizinine kuruldu" 1; then
   olc "Electron kanalı yeni sürümü gördü ($YENI_SURUM)" 1
 else
   olc "Electron kanalı yeni sürümü gördü ($YENI_SURUM)" 0

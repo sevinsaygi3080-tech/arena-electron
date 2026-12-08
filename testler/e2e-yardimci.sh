@@ -85,3 +85,22 @@ e2e_x11_ortami() {
   export XDG_SESSION_TYPE=x11
   unset WAYLAND_DISPLAY
 }
+
+# e2e_kanal_electron_surumu — Electron KANALININ (uygulamanın gerçekte okuduğu
+# kaynak) bildirdiği en yeni Electron sürümü.
+#
+# v3.118 — ÖLÇÜLEN HATA: testler hedefi `npm view electron version` (npm'in
+# `latest` etiketi) ile seçiyordu; UYGULAMA ise GitHub
+# api/repos/electron/electron/releases/latest adresini okuyor. İkisi
+# ayrıştığında test, ürünün asla hedeflemediği bir sürümü ölçtüğü için kırmızı
+# kalıyordu (ölçüm: npm latest=45.6.1, GitHub latest=45.6.2 → 3/11; günlükte
+# ürün 45.6.2'yi KURDU ve devretti). Test artık uygulamayla AYNI kaynaktan
+# okuyor; npm yalnız kanal okunamazsa yedek.
+e2e_kanal_electron_surumu() {
+  _gh=$(timeout 30 curl -s -H 'User-Agent: ArenaAI-Electron-Channel' \
+    https://api.github.com/repos/electron/electron/releases/latest 2>/dev/null |
+    grep -o '"tag_name"[[:space:]]*:[[:space:]]*"v\{0,1\}[0-9][0-9.]*"' | head -1 |
+    grep -o '[0-9][0-9.]*[0-9]')
+  if [ -n "$_gh" ]; then printf '%s\n' "$_gh"; return 0; fi
+  timeout 25 npm view electron version 2>/dev/null | tail -1
+}

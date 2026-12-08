@@ -125,6 +125,63 @@ kk('çakışan dosya adına (1) eki geliyor, eski korunuyor', () => {
   assert.equal(fs.readFileSync(path.join(INDIRME_DIZINI, 'rapor.pdf'), 'utf8'), 'eski');
 });
 
+console.log('  --- indirme yöneticisi: KULLANICI indirme klasörü ayarı ---');
+
+// v3.118 — ÖLÇÜLEN ÜRÜN HATASI: menüden seçilen indirme klasörünü main.js
+// ~/.local/share/arena-ai/indirme-klasoru.json dosyasına YAZIYORDU, ama
+// indirme yöneticisinin paketlenmiş kopyası (heredoc) bu dosyayı HİÇ OKUMUYORDU
+// → indirmeler seçilen klasöre değil XDG/İndirilenler'e gidiyordu.
+// Bu blok ayarın gerçekten ÖNCELİKLİ olduğunu ölçer (kaynak metni değil davranış).
+const AYAR_VERI = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-ayar-'));
+const SECILEN_DIZIN = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-secilen-'));
+const eskiVeriHome = process.env.XDG_DATA_HOME;
+process.env.XDG_DATA_HOME = AYAR_VERI;
+function ayarYaz(icerik) {
+  const d = path.join(AYAR_VERI, 'arena-ai');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'indirme-klasoru.json'), icerik);
+}
+
+kk('menüden seçilen indirme klasörü XDG\'yi geçersiz kılıyor', () => {
+  ayarYaz(JSON.stringify({ dizin: SECILEN_DIZIN }));
+  const oge = new SahteOge('ayar.pdf');
+  const id = yonetici.indirmeKur({}, oge, pencereler[0].webContents);
+  const k = yonetici.INDIREMLER.get(id);
+  assert.equal(path.dirname(k.onerilenYol), SECILEN_DIZIN);
+  // OLAY YAYMADAN kaldır: aşağıdaki 'indirme-bitti' sayımını bozmasın.
+  yonetici.kaldir(id);
+});
+
+kk('bozuk ayar dosyası yok sayılıyor (XDG\'ye düşüyor)', () => {
+  ayarYaz('{bozuk json');
+  const oge = new SahteOge('bozuk.pdf');
+  const id = yonetici.indirmeKur({}, oge, pencereler[0].webContents);
+  const k = yonetici.INDIREMLER.get(id);
+  assert.equal(path.dirname(k.onerilenYol), INDIRME_DIZINI);
+  // OLAY YAYMADAN kaldır: aşağıdaki 'indirme-bitti' sayımını bozmasın.
+  yonetici.kaldir(id);
+});
+
+kk('var olmayan klasör ayarı yok sayılıyor', () => {
+  ayarYaz(JSON.stringify({ dizin: path.join(SECILEN_DIZIN, 'yok-boyle-bir-dizin') }));
+  const oge = new SahteOge('yok.pdf');
+  const id = yonetici.indirmeKur({}, oge, pencereler[0].webContents);
+  const k = yonetici.INDIREMLER.get(id);
+  assert.equal(path.dirname(k.onerilenYol), INDIRME_DIZINI);
+  // OLAY YAYMADAN kaldır: aşağıdaki 'indirme-bitti' sayımını bozmasın.
+  yonetici.kaldir(id);
+});
+
+// Bu üç indirme kendi 'basladi' olaylarını yaydı; aşağıdaki bölüm kanal
+// sayılarını 1'e eşit bekliyor. Arabelleği burada boşalt (kanıt kaybı yok:
+// yukarıdaki testler kendi sayaçlarını zaten doğruladı).
+olaylar.length = 0;
+
+if (eskiVeriHome === undefined) delete process.env.XDG_DATA_HOME;
+else process.env.XDG_DATA_HOME = eskiVeriHome;
+fs.rmSync(AYAR_VERI, { recursive: true, force: true });
+fs.rmSync(SECILEN_DIZIN, { recursive: true, force: true });
+
 console.log('  --- indirme yöneticisi: kayıt ve olay akışı ---');
 
 let id1;

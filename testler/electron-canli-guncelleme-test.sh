@@ -1,20 +1,29 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Arena AI — CANLI ELECTRON GÜNCELLEMESİ testi (v3.105)
+#  Arena AI — CANLI ELECTRON GÜNCELLEMESİ testi (v3.105 → v3.118)
 #
 #  Ölçülen zincir (kullanıcının bildirdiği sorun):
 #    "Kurulu: 45.4.1 ... kurmak için ELECTRON_SURUM=45.5.0 ile yeniden derleyin"
-#  Artık yeniden derleme GEREKMİYOR: uygulama GitHub'da yeni Electron'u görür,
+#  Artık yeniden derleme GEREKMİYOR: uygulama kanalda yeni Electron'u görür,
 #  zip'in SHA256'sını doğrular, kullanıcı dizinine açar, uygulama dizinini
 #  kopyalar, KULLAN işaretini yazar ve BOŞTA kalınca yeni Electron ile açılır.
 #
-#  Gereksinim: output/ArenaAI-x86_64.AppImage (paket içi Electron 45.5.0'dan
-#  ESKİ olmalı) + kasada electron-v45.5.0-linux-x64.zip.
-#  Ağ: yalnız GitHub API + SHASUMS256.txt (zip kasada hazır).
-#  Çıkış: 0 = geçti, 1 = kırık.
+#  v3.118 — SÜRÜM SÜRÜKLENMESİ DÜZELTİLDİ (ÖLÇÜLDÜ): hedef sürüm sabit
+#  ("45.5.0") yazılıydı. Paket içi Electron 45.6.1'e yükselince kanal "yeni
+#  sürüm yok" dedi; zincir HİÇ başlamadı ama test kendi sabitini bekleyip
+#  kırmızı kaldı (0/7, 124 zaman aşımı). Artık:
+#    * koşulan uygulama: ESKİ Electron'lu FIXTURE (güncel kaynaktan derlenmiş)
+#    * hedef sürüm: kanalın (npm/github) okuduğu EN YENİ sürüm, ÖLÇÜLEREK
+#  Ön koşul: kanaldaki en yeni sürüm fixture'ın paket sürümünden BÜYÜK olmalı;
+#  değilse zincir ölçülemez ve test bunu ATLANDI diye AÇIKÇA söyler.
+#
+#  Gereksinim: fixture AppImage (bkz. testler/e2e-yardimci.sh), Xvfb, ağ
+#  (yalnız kanal + SHASUMS256.txt; zip kasada varsa indirme yapılmaz).
+#  Çıkış: 0 = geçti/atlandı, 1 = kırık ya da ölçülemedi.
 # =============================================================================
 set -u
 cd "$(dirname "$0")/.." || exit 1
+. "$(dirname "$0")/e2e-yardimci.sh"
 
 GECICI=$(mktemp -d /tmp/arena-ecanli-XXXXXX)
 TEMIZLENSIN=""
@@ -33,18 +42,53 @@ trap temizle EXIT
 basari=0; toplam=0
 olc() { toplam=$((toplam+1)); if [ "$2" = "1" ]; then basari=$((basari+1)); printf '  ✔ %s\n' "$1"; else printf '  ✘ %s\n' "$1"; fi; }
 
-APPIMAGE_ABS="$PWD/output/ArenaAI-x86_64.AppImage"
-YENI_SURUM="45.5.0"
-KASA_ZIP="${XDG_DATA_HOME:-$HOME/.local/share}/arena-ai/guncelleme/electron-v$YENI_SURUM-linux-x64.zip"
-if [ ! -f "$APPIMAGE_ABS" ]; then
-  echo "  ✘ output/ArenaAI-x86_64.AppImage yok — önce arena-ai-appimage.sh çalıştırın"
+echo "--- CANLI ELECTRON GÜNCELLEMESİ ---"
+
+# --- Fixture (eski Electron'lu, güncel kaynak) ---
+FIXTURE=$(e2e_eski_fixture)
+if [ ! -f "$FIXTURE" ]; then
+  echo "  ✘ eski-Electron fixture AppImage yok: $FIXTURE"
+  echo "      üret (AYRI klonda): ELECTRON_SURUM=45.6.0 ./arena-ai-appimage.sh"
+  echo "      sonra: ARENA_ESKI_APPIMAGE=<yol>/ArenaAI-x86_64.AppImage"
   echo "SONUÇ: 0/1"
   exit 1
 fi
-if [ ! -f "$KASA_ZIP" ]; then
-  echo "  ✘ kasada electron zip yok ($KASA_ZIP)"
+PAKET_ELECTRON=$(e2e_appimage_electron_surumu "$FIXTURE" "$GECICI")
+if [ -z "$PAKET_ELECTRON" ]; then
+  echo "  ✘ fixture'ın paket Electron sürümü okunamadı (AppRun)"
   echo "SONUÇ: 0/1"
   exit 1
+fi
+echo "  paket içi Electron (fixture): $PAKET_ELECTRON"
+
+# --- Hedef sürüm: KANALIN okuduğu sürüm (sabit yazılmaz) ---
+# Uygulama kanaldan (npm/github) en yeni Electron sürümünü okur ve KURULU
+# sürümle karşılaştırır. Testin beklentisi de aynı kaynaktan gelmeli;
+# ulaşılamazsa kasadaki en yeni zip'e düşülür (ve bu AÇIKÇA yazılır).
+YENI_SURUM=$(timeout 20 npm view electron version 2>/dev/null | tail -1)
+case "$YENI_SURUM" in
+  [0-9]*.[0-9]*.[0-9]*) : ;;
+  *) echo "  (kanal okunamadı — kasadaki en yeni zip'e düşülüyor)"
+     YENI_SURUM=$(e2e_kasa_zip_ustu "$PAKET_ELECTRON") ;;
+esac
+if [ -z "$YENI_SURUM" ]; then
+  echo "  ✘ hedef Electron sürümü belirlenemedi (kanal + kasa yok)"
+  echo "SONUÇ: 0/1"
+  exit 1
+fi
+if [ "$(e2e_surum_karsilastir "$YENI_SURUM" "$PAKET_ELECTRON")" != "1" ]; then
+  echo "  ATLANDI: kanaldaki en yeni sürüm ($YENI_SURUM) fixture'ın paket"
+  echo "           sürümünden ($PAKET_ELECTRON) yeni değil — yükseltme yolu YOK"
+  echo "           (fixture'ı daha eski Electron ile derleyin)"
+  echo "SONUÇ: ATLANDI"
+  exit 0
+fi
+echo "  hedef (kanal): $YENI_SURUM"
+KASA_ZIP="$(e2e_kasa_dizini)/electron-v$YENI_SURUM-linux-x64.zip"
+if [ -f "$KASA_ZIP" ]; then
+  echo "  zip kasada hazır: $KASA_ZIP"
+else
+  echo "  (kasa zip'i yok — uygulama ağdan indirecek; test süresi uzayabilir)"
 fi
 
 export HOME="$GECICI/home"
@@ -55,6 +99,7 @@ export XDG_STATE_HOME="$GECICI/home/.local/state"
 mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
 unset ELECTRON_RUN_AS_NODE
 unset NODE_OPTIONS
+e2e_x11_ortami
 export ARENA_URL="${ARENA_URL:-http://127.0.0.1:8123/}"
 
 Xvfb :95 -screen 0 1280x800x24 > "$GECICI/xvfb.log" 2>&1 &
@@ -63,25 +108,13 @@ TEMIZLENSIN="$TEMIZLENSIN $XVFB_PID"
 sleep 2
 export DISPLAY=:95
 
-echo "--- CANLI ELECTRON GÜNCELLEMESİ ---"
-
-# AppImage'ı aç (FUSE yok) ve paket içi Electron sürümünü öğren
-( cd "$GECICI" && "$APPIMAGE_ABS" --appimage-extract >/dev/null 2>&1 ) || {
-  echo "  ✘ AppImage açılamadı"; echo "SONUÇ: 0/1"; exit 1; }
 CALISTIR="$GECICI/squashfs-root/AppRun"
 export APPIMAGE="$CALISTIR"
-PAKET_ELECTRON=$(grep -m1 'electron *: *[0-9]' "$GECICI/squashfs-root/AppRun" | sed 's/.*: *//; s/".*//')
-echo "  paket içi Electron: $PAKET_ELECTRON"
-if [ "$PAKET_ELECTRON" = "$YENI_SURUM" ]; then
-  echo "  ATLANDI: paket içi Electron zaten $YENI_SURUM — canlı güncelleme ölçülemez"
-  echo "SONUÇ: ATLANDI"
-  exit 0
-fi
 
 # Zip'i sahte kullanıcı kasasına koy (indirme ayrı testte ölçülüyor; burada
 # doğrulama + kurulum + devir zinciri ölçülür).
 mkdir -p "$XDG_DATA_HOME/arena-ai/guncelleme"
-cp "$KASA_ZIP" "$XDG_DATA_HOME/arena-ai/guncelleme/electron-v$YENI_SURUM-linux-x64.zip"
+[ -f "$KASA_ZIP" ] && cp "$KASA_ZIP" "$XDG_DATA_HOME/arena-ai/guncelleme/electron-v$YENI_SURUM-linux-x64.zip"
 
 setsid "$CALISTIR" > "$GECICI/ilk.log" 2>&1 < /dev/null &
 APPRUN_PID=$!
@@ -98,23 +131,23 @@ bekle_kayit() {  # $1 = desen, $2 = saniye
 }
 
 # 1) Electron KANALI yeni sürümü gördü (v3.107: uygulama deposu varsayılan
-#    KAPALI — kanal artık ayrı depodan okunur, günlük satırı da ondan gelir)
+#    KAPALI — kanal ayrı depodan okunur, günlük satırı da ondan gelir)
 if bekle_kayit "Electron $YENI_SURUM (github)" 90; then
   olc "Electron kanalı yeni sürümü gördü ($YENI_SURUM)" 1
 else
-  olc "GitHub'de yeni Electron görüldü ($YENI_SURUM)" 0
+  olc "Electron kanalı yeni sürümü gördü ($YENI_SURUM)" 0
   tail -8 "$GUNLUK" 2>/dev/null | sed 's/^/      /'
 fi
 
 # 2) Zip doğrulandı (SHA256)
-bekle_kayit "zip DOĞRULANDI" 60
+bekle_kayit "zip DOĞRULANDI" 120
 olc "zip SHA256 ile doğrulandı" "$([ $? -eq 0 ] && echo 1 || echo 0)"
 
 KOK="$XDG_DATA_HOME/arena-ai/guncelleme/electron"
 HEDEF="$KOK/$YENI_SURUM"
 
 # 3) Kurulum + 4) KULLAN
-bekle_kayit "kullanıcı dizinine kuruldu" 120
+bekle_kayit "kullanıcı dizinine kuruldu" 180
 olc "Electron $YENI_SURUM kullanıcı dizinine kuruldu" "$([ $? -eq 0 ] && echo 1 || echo 0)"
 olc "yeni electron ikili çalışıyor" "$([ -x "$HEDEF/electron" ] && "$HEDEF/electron" --version 2>/dev/null | grep -q "v$YENI_SURUM" && echo 1 || echo 0)"
 olc "uygulama dizini kopyası var" "$([ -f "$HEDEF/app/main.js" ] && echo 1 || echo 0)"

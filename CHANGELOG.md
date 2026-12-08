@@ -1,5 +1,59 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.118.0] — 2026-12-08
+### Test altyapısı: iki gerçek E2E testi artık ÜRÜNÜ ölçüyor (ölçüldü)
+
+Uygulama davranışı DEĞİŞMEDİ — bu sürüm, testlerin ölçtüğünü kanıtlamasını
+sağlar. Üç test bu makinede ya kırmızıydı ya da hiç koşmuyordu:
+
+| Test | Önce | Sonra |
+|---|---|---|
+| `electron-devir-gercek` | 3/6 (kırmızı) | **6/6** |
+| `electron-canli` | 0/7 + çıkış 124 (zaman aşımı) | **11/11** |
+| `gercek-selftest` | `ATLANDI` (hiç ölçmüyordu) | **8/8** (152 kontrol) |
+
+**1. Sürüm sürüklenmesi (asıl hata).** İki E2E testi hedef Electron sürümünü
+SABİT `45.5.0` yazıyordu. Paket içi Electron v3.116'da `45.6.1` olunca:
+- `electron-devir-gercek`: `KULLAN=45.5.0` < paket `45.6.1` → AppRun **doğru**
+  davranıp PAKET Electron'unu kullandı; test bunu "kırık" sandı.
+- `electron-canli`: kurulu `45.6.1` == kanaldaki `45.6.1` → kanal "yeni sürüm
+  yok" dedi, zincir hiç başlamadı; test kendi sabitini bekleyip zaman aşımına düştü.
+Yani testler ÜRÜNÜ değil kendi sabitini ölçüyordu. Sürümler artık ÖLÇÜLEREK
+türetilir (`testler/e2e-yardimci.sh`): kasadaki zip'ler + kanalın (npm) okuduğu sürüm.
+
+**2. Ölçüm yönü fixture ile kuruluyor.** Bugün paket içi Electron kanaldaki en
+yeni sürüme EŞİT; "kullanıcı katmanı daha yeni" yönü gerçek binary'lerle
+ölçülemez. Bu yüzden test **eski Electron'lu fixture AppImage** ister (güncel
+kaynaktan, `ELECTRON_SURUM=45.6.0`): `output/eski-appimage/ArenaAI-x86_64.AppImage`
+ya da `ARENA_ESKI_APPIMAGE`. Fixture yoksa test sessizce yeşile DÖNMEZ; eksik
+ön koşulu ve üretim komutunu yazıp çıkış 1 verir.
+
+**3. `gercek-selftest` gerçekten koşuyor.** Test yıllarca `ATLANDI` diyordu
+(electron aranmıyordu). Electron adaylarına çalışma zamanı kurulumu eklendi
+(`~/.local/share/arena-ai/guncelleme/electron/<sürüm>/electron`). Koşunca iki
+gizli hata ortaya çıktı:
+- uygulama `require('./guncelleme-cekirdek.js')` ediyor ama test bu modülleri
+  kopyalamıyordu → uygulama DAHA YÜKLENİRKEN düşüyordu; stderr `/dev/null`
+  olduğu için sebep görünmüyordu ("kanıt koşusu düştü"). Modüller artık her
+  koşuda kopyalanıyor, stderr hata anında basılıyor.
+- sha256 bozma hedefi `main.js`'te değil, v3.105'te taşındığı
+  `guncelleme-io.js`'te; test "hedef bulunamadı" ile kırmızıydı. Bozma artık
+  hedef dosya seçebiliyor (`BOZMA_HEDEF`).
+
+**4. E2E bütçesi.** `hepsi.sh` E2E testlerine 300 sn veriyordu; canlı güncelleme
+(doğrula + kur + 60 sn boşta devir) 124 ile düşüyordu. E2E için
+`ARENA_E2E_TIMEOUT` (varsayılan 900 sn).
+
+**Kırma ölçümü** (testlerin gerçekten ölçtüğünün kanıtı):
+- Sahte kasa: `electron-v45.6.2-linux-x64.zip` adıyla **45.4.1** zip'i kondu →
+  `electron-devir-gercek` **3/6**: günlük "Electron 45.4.1" diyor, beklenen
+  45.6.2 → sürüm iddiası totoloji değil.
+- Fixture yerine gerçek sürüm verildi → devir testi "kasadan YENİ zip yok"
+  deyip çıkış 1; canlı test "yükseltme yolu YOK" deyip ATLANDI (sessiz yeşil yok).
+- Selftest bozma kanıtı: `pencere oluştu` bozması yakalandı + güncelleme
+  sha256 bozması yakalandı (8/8).
+
+Ölçüm: `ARENA_E2E=1 bash testler/hepsi.sh` → **53/53 yeşil** (E2E dahil).
 ## [3.117.0] — 2026-12-07
 ### Bakım sürümü: varsayılan arka uç yerel Wayland (ölçüldü)
 

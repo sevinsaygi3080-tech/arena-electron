@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-07T11:20:57.778Z",
+  "tarih": "2026-12-08T10:29:54.466Z",
   "yigin": [
     1,
     2,
@@ -50,8 +50,8 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 26095,
-      "md5": "ad86257cfaa8a4cf2babfacddda0f40c"
+      "boyut": 29391,
+      "md5": "c99b61b2125da504676201bb96ea2653"
     },
     "app/main.js": {
       "boyut": 305566,
@@ -59,7 +59,7 @@
     },
     "arena-ai-appimage.sh": {
       "boyut": 419668,
-      "md5": "325eb4278d3628c6876e362fc4742402"
+      "md5": "a7b6dd2a9619f93e71f33ce24561b3ce"
     },
     "derle-kapisi.sh": {
       "boyut": 6458,
@@ -146,12 +146,12 @@
       "md5": "b066a86560d2f4fc94d79413c992eebb"
     },
     "testler/electron-canli-guncelleme-test.sh": {
-      "boyut": 6697,
-      "md5": "de4dc5011370e8377d4de55248b2ead2"
+      "boyut": 8320,
+      "md5": "db6c873a84b054fda7f0a0a385ac7928"
     },
     "testler/electron-devir-gercek-test.sh": {
-      "boyut": 7009,
-      "md5": "18cd774c2751e8ab377612499336a386"
+      "boyut": 8130,
+      "md5": "8c0a18d53db7f75cb692e21422830315"
     },
     "testler/electron-devir-test.js": {
       "boyut": 13404,
@@ -166,16 +166,16 @@
       "md5": "10519ed266967b74dc15f6ea5d348b84"
     },
     "testler/gercek-selftest.sh": {
-      "boyut": 14130,
-      "md5": "5c20f20899162e1f771bd1fd04ce79b3"
+      "boyut": 16732,
+      "md5": "fc1cf037d43f5670ee52710761db7bcb"
     },
     "testler/guncelleme-devir-zincir-test.js": {
       "boyut": 12603,
       "md5": "3e3950e024a0ee0724fdf37b798fe6da"
     },
     "testler/hepsi.sh": {
-      "boyut": 8359,
-      "md5": "5cf624f7bc5ced2e2b513fe85af870c6"
+      "boyut": 8796,
+      "md5": "88c2e53fa65d964edb66777ff970163b"
     },
     "testler/menu-test.js": {
       "boyut": 7062,
@@ -248,6 +248,6 @@
     "29": "4/48",
     "30": "3/42",
     "31": "4/9",
-    "32": "14/27"
+    "32": "12/27"
   }
 }

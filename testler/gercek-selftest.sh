@@ -44,9 +44,16 @@ electron_uygun_mu() {
   fi
   return 0
 }
+# v3.118 — ÖLÇÜLDÜ: bu test "ATLANDI" diyordu (electron yok) ve bu makinede
+# hiç ölçüm yapmıyordu. Oysa çalışma zamanı güncellemesi electron'u kullanıcı
+# dizinine açıyor: ~/.local/share/arena-ai/guncelleme/electron/<sürüm>/electron
+# Bu kurulumda resources/app YOK (yalnız default_app.asar) → aşağıdaki
+# electron_uygun_mu denetiminden GEÇER; yani bozma testinin ölçtüğü kod
+# gerçekten koşar. En yeni sürüm önce denenir (sort -rV).
 for aday in "${ARENA_ELECTRON:-}" \
             "$KOK/node_modules/electron/dist/electron" \
-            "/tmp/etest/node_modules/electron/dist/electron"; do
+            "/tmp/etest/node_modules/electron/dist/electron" \
+            $(ls -d "${XDG_DATA_HOME:-$HOME/.local/share}"/arena-ai/guncelleme/electron/*/electron 2>/dev/null | sort -rV); do
   [ -n "$aday" ] && [ -x "$aday" ] || continue
   electron_uygun_mu "$aday" || continue
   ELECTRON_BIN="$aday"; break
@@ -79,7 +86,18 @@ fi
 
 # --- uygulama kopyası ---
 mkdir -p "$GECICI/app"
-cp app/preload.js app/indirme-yonetici.js "$GECICI/app/"
+# v3.118 — ÖLÇÜLDÜ: main.js 'guncelleme-cekirdek.js' ve 'guncelleme-io.js'
+# modüllerini require ediyor; test bunları kopyalamıyordu. Bu yüzden gerçek bir
+# electron bulunduğunda app DAHA YÜKLENİRKEN düşüyordu:
+#   "App threw an error during load — Cannot find module './guncelleme-cekirdek.js'"
+# Ve stderr /dev/null'e gittiği için sebep görünmüyordu (yalnız "kanıt koşusu
+# düştü"). Test bu makinede yıllarca ATLANDI olduğu için hiç ortaya çıkmadı.
+# Build (arena-ai-appimage.sh:7253) aynı üç modülü paketliyor — aynı liste.
+modulleri_kopyala() {
+  cp app/preload.js app/indirme-yonetici.js app/blake2b.js \
+     app/guncelleme-cekirdek.js app/guncelleme-io.js app/surum.js "$GECICI/app/" || return 1
+}
+modulleri_kopyala || { echo "  x moduller kopyalanamadi"; exit 1; }
 
 # ÖNEMLİ (v3.53): asıl kaynak arena-ai-appimage.sh İÇİNDEKİ heredoc'tur.
 # app/main.js depoda duran ESKİ bir kopyadır — onu koşmak testi KÖR bırakır
@@ -199,15 +217,23 @@ kos() {
   # main.js HER KOŞUDA heredoc'tan YENİDEN çıkarılır (güncel kod),
   # sonra varsa bozma dosyası uygulanır.
   node "$KOK/testler/main-js-cikar.js" "$GECICI/app/main.js" > /dev/null || return 1
+  # v3.118 — OLCULDU: bozma yalniz app/main.js'e uygulanabiliyordu. Guncelleme
+  # dogrulamasi (sha256) v3.105'te guncelleme-io.js'e TASINDI; eski bozma hedefi
+  # ("if (sha !== manifest.sha256) {") main.js'te ARTIK YOK -> bozma
+  # "hedef bulunamadi" ile dusuyor ve test kirmizi kaliyordu (bu makinede test
+  # yillarca ATLANDI oldugu icin gorunmedi). Artik bozma hedef dosyasi secilir:
+  # BOZMA_HEDEF (varsayilan main.js). Moduller her kosuda YENIDEN kopyalanir,
+  # yoksa bozulan modul sonraki kosulara sizardi.
+  modulleri_kopyala || return 1
   if [ -f "$GECICI/bozma.txt" ]; then
-    node "$KOK/testler/bozma-uygula.js" "$GECICI/app/main.js" "$GECICI/bozma.txt" || return 1
+    node "$KOK/testler/bozma-uygula.js" "$GECICI/app/${BOZMA_HEDEF:-main.js}" "$GECICI/bozma.txt" || return 1
   fi
   if [ "$MINISIGN_YOK" -eq 1 ]; then
     # SAHTE minisign PATH'in BASINA konur: her çağrı başarısız olur.
     # (PATH'i tümden kısmak Electron'u hiç başlatmıyordu — ölçüldü.)
-    PATH="$GECICI/minisignsiz:$PATH" timeout 180 "$ELECTRON_BIN" --no-sandbox "$GECICI/app" --selftest 2>/dev/null
+    PATH="$GECICI/minisignsiz:$PATH" timeout 180 "$ELECTRON_BIN" --no-sandbox "$GECICI/app" --selftest 2>"$GECICI/electron-hata.log"
   else
-    timeout 180 "$ELECTRON_BIN" --no-sandbox "$GECICI/app" --selftest 2>/dev/null
+    timeout 180 "$ELECTRON_BIN" --no-sandbox "$GECICI/app" --selftest 2>"$GECICI/electron-hata.log"
   fi
 }
 
@@ -228,6 +254,13 @@ if ! printf '%s\n' "$KANIT" | grep -q '^\[selftest\] HATA .*pencere oluştu'; th
   printf '%s\n' "$KANIT" | grep -E '^SONUC' | tail -1 | sed 's/^/      /'
   echo "      NEDEN ADAYI: koşan electron ikilisi başka bir app taşıyor olabilir"
   echo "      (bkz. electron_uygun_mu) — test bu koşumda GERÇEK YEŞİL ÜRETEMEZ."
+  # v3.118 — ÖLÇÜLDÜ: stderr /dev/null'e gidiyordu; proof koşusu düştüğünde
+  # SEBEP görünmüyordu ("bad option: --no-sandbox" gibi). Artık son satırlar
+  # basılır — sessiz düşüş yok.
+  if [ -s "$GECICI/electron-hata.log" ]; then
+    echo "      electron stderr (son 5):"
+    tail -5 "$GECICI/electron-hata.log" | sed 's/^/        /'
+  fi
   echo "SONUÇ: GERÇEK KOŞU GÜVENİLMEZ (bozma koşan kodlara ulaşmıyor)"
   exit 1
 fi
@@ -265,6 +298,10 @@ printf '%s\n' "$BOZUK" | grep -q '^SONUC: BASARISIZ' ; kk "bozulmuş kod BAŞARI
 
 # BOZMA 2 (v3.53): GÜNCELLEME doğrulamasını boz → test yakalamalı.
 # Bu, yeni özelliğin gerçekten ölçüldüğünü kanıtlar.
+# v3.118 — HEDEF DOSYA guncelleme-io.js: sha256 dogrulamasi v3.105'te oraya
+# tasindi. Bozulunca "yanlis sha256 GERCEK AKISTA REDDEDILDI" kontrolu duser
+# (imza reddi sha256 nedeni tasimaz) -> bozmanin olculdugu kanitlanir.
+BOZMA_HEDEF=guncelleme-io.js
 cat > "$GECICI/bozma.txt" <<'BOZMA'
 if (sha !== manifest.sha256) {
 ===KOY===
@@ -274,6 +311,7 @@ BOZUK2=$(kos)
 printf '%s\n' "$BOZUK2" | grep -q '^SONUC: BASARISIZ' ; kk "GÜNCELLEME bozması yakalandı (sha256)" $? "$(printf '%s\n' "$BOZUK2" | grep -E '^SONUC:' | tail -1)"
 
 rm -f "$GECICI/bozma.txt"
+BOZMA_HEDEF=main.js
 
 # --- 2b) v3.56: MINISIGN YOK iken de TÜM kontroller koşmalı ---
 # Kullanıcının konteynerinde minisign yok; v3.55'te bu 15 kontrolü atlıyordu.

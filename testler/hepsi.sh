@@ -61,6 +61,17 @@ kos() {
   hatali=$((hatali + 1))
 }
 
+# v3.118 — E2E testleri GERÇEK Electron süreçleriyle koşar ve 300 sn'yi
+# aşabilir (canlı güncelleme: doğrula + kur + 60 sn boşta devir). Ölçüldü:
+# electron-canli 300 sn'de 124 (zaman aşımı) veriyordu. Kendi bütçeleri vardır.
+E2E_TIMEOUT="${ARENA_E2E_TIMEOUT:-900}"
+kos_e2e() {
+  local eski="${ARENA_TEST_TIMEOUT:-300}"
+  ARENA_TEST_TIMEOUT="$E2E_TIMEOUT"
+  kos "$@"
+  ARENA_TEST_TIMEOUT="$eski"
+}
+
 kos_node() {
   local etiket="$1" dosya="$2"
   if [ ! -f "$dosya" ]; then
@@ -149,9 +160,9 @@ if [ "${ARENA_E2E:-0}" = "1" ] && [ ! -f output/ArenaAI-x86_64.AppImage ] \
 fi
 
 if [ "${ARENA_E2E:-0}" = "1" ]; then
-  kos devir-gercek ./testler/devir-gercek-test.sh
-  kos electron-devir-gercek ./testler/electron-devir-gercek-test.sh
-  kos electron-canli ./testler/electron-canli-guncelleme-test.sh
+  kos_e2e devir-gercek ./testler/devir-gercek-test.sh
+  kos_e2e electron-devir-gercek ./testler/electron-devir-gercek-test.sh
+  kos_e2e electron-canli ./testler/electron-canli-guncelleme-test.sh
 else
   printf '==> %-14s ATLANDI (ARENA_E2E=1 + derlenmiş AppImage gerekir)\n' devir-gercek
   atlanan=$((atlanan + 1))
@@ -159,7 +170,7 @@ fi
 
 # Uçtan uca güncelleme AppImage ister: varsayılan kapalı ama GÖRÜNÜR
 if [ "${ARENA_E2E:-0}" = "1" ]; then
-  kos gunc-e2e ./guncelleme/testler/e2e-guncelleme.sh
+  kos_e2e gunc-e2e ./guncelleme/testler/e2e-guncelleme.sh
 else
   printf '==> %-14s ATLANDI (ARENA_E2E=1 + derlenmiş AppImage gerekir)\n' gunc-e2e
   atlanan=$((atlanan + 1))

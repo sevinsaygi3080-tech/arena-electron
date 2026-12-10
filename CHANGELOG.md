@@ -1,5 +1,30 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.119.0] — 2026-12-10
+### Electron sabiti 45.6.1 → 45.7.0; sürüm nöbetçisi ürünle aynı kaynağı okuyor
+
+**1. Gömülü Electron güncellendi: 45.6.1 → 45.7.0** (resmi `SHASUMS256.txt`:
+`12d485d7…e768d`). Derleme bu sha'yı `sha256sum -c` ile doğrular; uymazsa durur.
+
+**2. Nöbetçi artık GitHub'ı okuyor (ölçülen kaynak ayrılığı).** `scripts/electron-surum.js`
+yalnız npm `latest` okuyordu; uygulamanın çalışma zamanı kanalı ise GitHub
+`releases/latest` okuyor. İkisi ayrışınca nöbetçi "GÜNCEL" derken ürün kanalda
+yeni sürüm görüyordu (ölçüldü: npm=45.6.1, GitHub=45.6.2). Artık:
+- karar kaynağı **GitHub** (ürünle aynı); npm yalnız bilgi amaçlı basılır,
+- GitHub ölçülemiyorsa **"GÜNCEL" denmez** (çıkış 2 — ölçülemedi ≠ güncel);
+  npm daha yeniyse çıkış 1 ile eskime kanıtı verilir,
+- `--guncelle` resmi `SHASUMS256.txt`'ten sha'yı doğrulayıp sürüm+sha çiftini
+  yazar; sha doğrulanamazsa hiçbir dosya değişmez.
+
+**3. Çürümüş Dockerfile varsayılanları düzeltildi.** `ARG ELECTRON_VERSION=45.4.1`
+(sha ise 45.6.1'indi) aylardır uyumsuzdu; build-arg verilmezse derleme yanlış
+çiftle düşerdi. Artık dördü tek kaynaktan güncelleniyor ve test kilitliyor.
+
+Ölçüm: `electron-surum-test` **24/24** (pin güncellemeden önce tam 1 kırmızı:
+"Dockerfile sürüm varsayılanı sabitle AYNI — docker=45.4.1 sabit=45.6.1";
+güncellemeden sonra 24/24). Nöbetçi güncel pinle: `github son: 45.7.0 / GÜNCEL`
+(çıkış 0). `electron-sha-test` **14/14**.
+
 ## [3.118.0] — 2026-12-08
 ### Test altyapısı: iki gerçek E2E testi artık ÜRÜNÜ ölçüyor (ölçüldü)
 

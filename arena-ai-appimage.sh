@@ -3,7 +3,7 @@
 #  arena-ai-appimage.sh — arena.ai'yi Electron ile AppImage yapar (TEK DOSYA)
 # =============================================================================
 #  Docker içinde derler. İçindekiler:
-#    * Electron v45.4.1 (sha256 sabit) + arena.ai arayüzü
+#    * Electron (sürüm/sha aşağıda ELECTRON_SURUM_VARSAYILAN'da sabit) + arena.ai arayüzü
 #    * Sistem çekmecesi (tray) simgesi: Göster / Gizle / Çıkış
 #    * Çekmece menüsünde: Göster · Gizle · Hepsi Seç · Kes · Kopyala · Yapıştır · Çıkış
 #    * Ctrl+C / Ctrl+V / Ctrl+X / Ctrl+A doğrudan çalışır
@@ -33,14 +33,14 @@ set -o pipefail
 # AppImage i calistirmaya devam eder ve uyari AYNI kalir.
 # Kural: varsayilan surumun sha si sabit (cevrimdisi derleme calissin);
 # baska surum istenirse sha SHASUMS256.txt ten TURETILIR (bkz. electron_sha_getir).
-ELECTRON_SURUM_VARSAYILAN="45.6.1"
+ELECTRON_SURUM_VARSAYILAN="45.7.0"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.118.0"
+BETIK_SURUM="3.119.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
-# Varsayilan surumun resmi sha256 si (v45.4.1). Baska surumde kullanilmaz.
-ELECTRON_SHA256_VARSAYILAN="c0970f342bf3d1483195437015f1bb0d319478f6c3d210d538ed21e4222f6a3c"
+# Varsayilan surumun resmi sha256 si (v45.7.0, SHASUMS256.txt). Baska surumde kullanilmaz.
+ELECTRON_SHA256_VARSAYILAN="12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d"
 # Yalnizca ELLE verilirse kullanilir; bos ise asagida surumden turetilir.
 ELECTRON_SHA256="${ELECTRON_SHA256:-}"
 # v3.50 — APP_URL DOGRULANIR. Eskiden oldugu gibi gecilirdi ve Dockerfile ARG'i
@@ -7288,8 +7288,8 @@ cat > "$BUILD_CTX/Dockerfile" <<'DOCKERFILE'
 ARG TABAN_IMAJ=debian:trixie-slim
 FROM ${TABAN_IMAJ}
 
-ARG ELECTRON_VERSION=45.4.1
-ARG ELECTRON_SHA256=c0970f342bf3d1483195437015f1bb0d319478f6c3d210d538ed21e4222f6a3c
+ARG ELECTRON_VERSION=45.7.0
+ARG ELECTRON_SHA256=12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d
 ARG APP_URL=https://arena.ai
 # v3.111 — YAPIM DAMGASI: hangi kaynaktan derlendi (git + içerik parmak izi).
 # ARG/ENV EN ALTTA (COPY/node-check katmanlarının ardında): taşıma, pahalı

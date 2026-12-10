@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-08T21:41:49.878Z",
+  "tarih": "2026-12-10T19:57:38.274Z",
   "yigin": [
     1,
     2,
@@ -50,16 +50,16 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 32349,
-      "md5": "6d192ae846c66241707d77bb8a328ca1"
+      "boyut": 33917,
+      "md5": "752128ab5eb512f75c7fae8f3fdd046a"
     },
     "app/main.js": {
       "boyut": 305566,
       "md5": "73d144858c311df992eb06aa15421577"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 420126,
-      "md5": "4fa532ed229cf7cc810ec36b9b913597"
+      "boyut": 420179,
+      "md5": "8599452c030b2a990573fc0fd612ab89"
     },
     "derle-kapisi.sh": {
       "boyut": 6458,
@@ -102,8 +102,8 @@
       "md5": "4de0f08b1f6b3485d1b4cacb2d91f43c"
     },
     "scripts/electron-surum.js": {
-      "boyut": 3349,
-      "md5": "d88ba2bc63c427fcbb104a345a2563bb"
+      "boyut": 8176,
+      "md5": "964fc266c1f8d3244e0f5b91ed3532d6"
     },
     "testler/apprun-genisleme-test.js": {
       "boyut": 7262,
@@ -174,8 +174,8 @@
       "md5": "3e3950e024a0ee0724fdf37b798fe6da"
     },
     "testler/hepsi.sh": {
-      "boyut": 8796,
-      "md5": "88c2e53fa65d964edb66777ff970163b"
+      "boyut": 8851,
+      "md5": "aad85b39cf60b43ef0668eff56227773"
     },
     "testler/menu-test.js": {
       "boyut": 7062,

@@ -32,8 +32,11 @@ function kontrol(ad, kosul, ek) {
 const kaynak = ky.hepsi();
 const fnKarar = ky.islev('arka_uc_karari', 'app/main.js');
 const fnDusus = ky.islev('dusus_gerekli_mi', 'app/main.js');
-if (!fnKarar || !fnDusus) {
-  console.log('  ✘ kaynaktan arka_uc_karari/dusus_gerekli_mi ayıklanamadı');
+const fnBeyazOran = ky.islev('bitmap_beyaz_orani', 'app/main.js');
+const fnBeyazMi = ky.islev('beyaz_pencere_mi', 'app/main.js');
+const fnBeyazDusus = ky.islev('beyaz_dusus_gerekli_mi', 'app/main.js');
+if (!fnKarar || !fnDusus || !fnBeyazOran || !fnBeyazMi || !fnBeyazDusus) {
+  console.log('  ✘ kaynaktan arka_uc_karari/dusus_gerekli_mi/beyaz fonksiyonları ayıklanamadı');
   console.log('SONUÇ: 1 HATA');
   process.exit(1);
 }
@@ -41,6 +44,9 @@ kontrol('kaynaktan arka_uc_karari ve dusus_gerekli_mi ayıklanabiliyor', true);
 
 const karar = new Function(fnKarar + '; return arka_uc_karari;')();
 const dusus = new Function(fnDusus + '; return dusus_gerekli_mi;')();
+const beyazOranHesapla = new Function(fnBeyazOran + '; return bitmap_beyaz_orani;')();
+const beyazMiFn = new Function(fnBeyazMi + '; return beyaz_pencere_mi;')();
+const beyazDususFn = new Function(fnBeyazDusus + '; return beyaz_dusus_gerekli_mi;')();
 const uc = (o) => karar(o).arkaUc;
 
 console.log('1) Arka uç karar matrisi');
@@ -104,6 +110,40 @@ console.log('3) Kaynak sözleşmesi: karar gerçekten bağlı mı?');
     /process\.env\.ARENA_XWAYLAND = '1'/.test(kaynak));
   kontrol('--tani arka ucu merkezi kararı gösteriyor',
     /Pencere arka ucu.*ARKA_UC\.arkaUc/.test(kaynak));
+}
+
+console.log('5) Beyaz pencere olcumu (v3.120 — kullanici makinesinde olculen hata)');
+{
+  const bmp = (w, h, fn) => {
+    const b = Buffer.alloc(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      const c = fn(i);
+      b[i * 4] = c[0]; b[i * 4 + 1] = c[1]; b[i * 4 + 2] = c[2]; b[i * 4 + 3] = 255;
+    }
+    return b;
+  };
+  const tamBeyaz = bmp(40, 25, () => [255, 255, 255]);
+  kontrol('tamamen beyaz bitmap -> oran 1', beyazOranHesapla(tamBeyaz, 40, 25) === 1);
+  kontrol('tamamen beyaz bitmap -> beyaz pencere', beyazMiFn(beyazOranHesapla(tamBeyaz, 40, 25)) === true);
+  const birKoyu = bmp(40, 25, (i) => (i === 0 ? [0, 0, 0] : [255, 255, 255]));
+  kontrol('1 koyu piksel (1000px) -> oran 0.999 esikte beyaz', beyazMiFn(beyazOranHesapla(birKoyu, 40, 25)) === true);
+  const ikiKoyu = bmp(40, 25, (i) => (i < 2 ? [0, 0, 0] : [255, 255, 255]));
+  kontrol('2 koyu piksel (1000px) -> oran 0.998 esik alti, beyaz DEGIL', beyazMiFn(beyazOranHesapla(ikiKoyu, 40, 25)) === false);
+  kontrol('gecmis/olcumsuz bitmap -> -1, beyaz SAYILMAZ', beyazOranHesapla(null, 0, 0) === -1 && beyazMiFn(-1) === false);
+  kontrol('kisa buffer -> -1 (olculemedi)', beyazOranHesapla(Buffer.alloc(8), 40, 25) === -1);
+  kontrol('beyaz dusus: wayland + beyaz -> dusus', beyazDususFn('wayland', true, false, false) === true);
+  kontrol('beyaz dusus: wayland + yakalama basarisiz -> dusus', beyazDususFn('wayland', false, true, false) === true);
+  kontrol('beyaz dusus: wayland + saglikli goruntu -> dusus YOK', beyazDususFn('wayland', false, false, false) === false);
+  kontrol('beyaz dusus: x11 -> dusus yok (zaten x11)', beyazDususFn('x11', true, true, false) === false);
+  kontrol('beyaz dusus: denenmisse -> dusus yok (dongu yok)', beyazDususFn('wayland', true, true, true) === false);
+  kontrol('kalici isaret -> x11 (Wayland oturumunda bile)',
+    uc({ waylandIsteniyor: false, xwaylandZorlandi: false, isaretli: true, xSunucusuVar: true, waylandOturumu: true }) === 'x11');
+  kontrol('ARENA_WAYLAND=1 kalici isareti ezer',
+    uc({ waylandIsteniyor: true, xwaylandZorlandi: false, isaretli: true, xSunucusuVar: true, waylandOturumu: true }) === 'wayland');
+  kontrol('beyaz nobetcisi kuruluyor ve yakalama zaman asimi var',
+    /beyaz_pencere_nobetci_kur\(\)/.test(kaynak) && /yakalama zaman asimi/.test(kaynak) && /capturePage/.test(kaynak));
+  kontrol('kalici isaret yazimi var (beyaz dususte)',
+    /arka_uc_isareti_yaz/.test(kaynak) && /arka-uc-xwayland\.isaret/.test(kaynak));
 }
 
 console.log('');

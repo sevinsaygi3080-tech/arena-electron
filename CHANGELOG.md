@@ -1,5 +1,24 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.120.0] — 2026-12-10
+### Beyaz pencere nöbetçisi: görünür ama içerik çizilemezse otomatik XWayland düşüşü
+
+Ölçülen hata (kullanıcı makinesi, KDE+Wayland, Intel HD 3000 + AMD HD 6400M):
+v3.119.0'da pencere görünür oluyor, sayfa yükleniyor (günlükte yükleme hatası
+yok) ama içerik **beyaz** kalıyordu. Aynı uygulama Xvfb/X11 altında arena.ai'yi
+tam yüklüyor (başlık ölçüldü), `ARENA_XWAYLAND=1` ile de açılıyor. CDP ölçümü:
+sayfa başlığı geldi ama `Page.captureScreenshot` 100+ sn yanıt vermedi.
+
+Mevcut arka uç düşüşü yalnız "pencere hiç görünmezse" bakıyordu — bu sınıfı
+kaçırıyordu. v3.120.0 bunu genişletir:
+- İlk yükleme bitince (+2,5 sn) iç yüzey `capturePage` ile yakalanır (4 sn
+  zaman aşımı). Yakalama zaman aşımı **veya** bitmap ≥ %99,9 beyazsa düşüş
+  tetiklenir; ölçülemeyen bitmap tek başına tetiklemez.
+- Düşüş kalıcı işaret yazar (`~/.local/state/arena-ai/arka-uc-xwayland.isaret`);
+  sonraki açılışlar doğrudan X11 kullanır. `ARENA_WAYLAND=1` işareti ezer.
+
+Ölçüm: `arka-uc-test` **40/40** (yeni beyaz-ölçüm denetimleriyle).
+
 ## [3.119.0] — 2026-12-10
 ### Electron sabiti 45.6.1 → 45.7.0; sürüm nöbetçisi ürünle aynı kaynağı okuyor
 

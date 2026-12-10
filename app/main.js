@@ -244,11 +244,22 @@ const ACILIS_ZAMANI = Date.now();
 //   ARENA_WAYLAND=1  -> Wayland zorla (eski davranis korundu).
 //   Pencere 10 sn icinde hic gorunur OLMAZSA -> tek seferlik XWayland dususu
 //   (asilma sinifina karsi; bkz. dusus_gerekli_mi).
+//   Pencere GORUNUR ama icerik BEYAZ kalirsa (v3.120; olculdu: eski Intel
+//   GPU + yerel Wayland) -> yakalama olcumuyle KALICI isaret + XWayland
+//   dususu (bkz. beyaz_pencere_nobetci_kur).
 // ONEMLI: Wayland oturumunda X11'i ZORLAMAK, XWayland yoksa uygulamayi aninda olduruyor:
 //   "Missing X server or $DISPLAY / The platform failed to initialize. Exiting."
 // Bu yuzden X11 yalnizca gercekten bir X sunucusu varsa denenir; yoksa 'auto'.
+function xwayland_isareti_yolu() {
+  const temel = process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state');
+  return path.join(temel, 'arena-ai', 'arka-uc-xwayland.isaret');
+}
+function xwayland_isareti_var() {
+  try { return fs.existsSync(xwayland_isareti_yolu()); } catch { return false; }
+}
 const WAYLAND_ISTENDI = process.env.ARENA_WAYLAND === '1';
 const XWAYLAND_ZORLANDI = process.env.ARENA_XWAYLAND === '1';
+const XWAYLAND_ISARETLI = xwayland_isareti_var();
 const X_SUNUCUSU_VAR = !!(process.env.DISPLAY || '').trim();
 const WAYLAND_OTURUMU = !!(process.env.WAYLAND_DISPLAY || '').trim();
 // NOT: 'ozone-platform-hint' bu Electron surumunde X11'i secmeye devam ediyor;
@@ -263,13 +274,15 @@ const WAYLAND_OTURUMU = !!(process.env.WAYLAND_DISPLAY || '').trim();
 // Sira:
 //   1. ARENA_XWAYLAND=1 -> 'x11' (kacis anahtari, her seyin ustunde)
 //   2. ARENA_WAYLAND=1  -> 'wayland' (zorla)
-//   3. Wayland oturumu  -> 'wayland' (YENI varsayilan — olculdu, bkz. yukari)
-//   4. X sunucusu       -> 'x11'
-//   5. ne X ne Wayland  -> 'varsayilan' (Electron kendi kararini verir)
+//   3. Kalici XWayland isareti (v3.120 beyaz-pencere olcumu) -> 'x11'
+//   4. Wayland oturumu  -> 'wayland' (YENI varsayilan — olculdu, bkz. yukari)
+//   5. X sunucusu       -> 'x11'
+//   6. ne X ne Wayland  -> 'varsayilan' (Electron kendi kararini verir)
 function arka_uc_karari(ortam) {
   const o = ortam || {};
   if (o.xwaylandZorlandi) return { arkaUc: 'x11', neden: 'ARENA_XWAYLAND=1 (kacis anahtari)' };
   if (o.waylandIsteniyor) return { arkaUc: 'wayland', neden: 'ARENA_WAYLAND=1 (zorla)' };
+  if (o.isaretli) return { arkaUc: 'x11', neden: 'kalici XWayland isareti (beyaz pencere olcumu)' };
   if (o.waylandOturumu) return { arkaUc: 'wayland', neden: 'Wayland oturumu -> yerel Wayland (varsayilan)' };
   if (o.xSunucusuVar) return { arkaUc: 'x11', neden: 'X sunucusu var, Wayland yok' };
   return { arkaUc: 'varsayilan', neden: 'ne X ne Wayland -> Electron varsayilani' };
@@ -278,6 +291,7 @@ function arka_uc_karari(ortam) {
 const ARKA_UC = arka_uc_karari({
   waylandIsteniyor: WAYLAND_ISTENDI,
   xwaylandZorlandi: XWAYLAND_ZORLANDI,
+  isaretli: XWAYLAND_ISARETLI,
   xSunucusuVar: X_SUNUCUSU_VAR,
   waylandOturumu: WAYLAND_OTURUMU,
 });
@@ -1952,6 +1966,119 @@ function dusus_gerekli_mi(arkaUc, birKezGorundu, dususDenendi) {
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// BEYAZ PENCERE NOBETCISI (v3.120)
+//
+// OLCULDU (v3.119.0, kullanici makinesi armut: KDE+Wayland, Intel HD 3000 +
+// AMD HD 6400M): pencere gorunur oluyor, sayfa yukleniyor (gunlukte yukleme
+// hatasi yok), ama icerik BEYAZ kaliyor. Ayni uygulama Xvfb/X11 altinda
+// arena.ai'yi tam yukluyor (baslik olculdu); ARENA_XWAYLAND=1 ile de aciliyor.
+// Yani sorun ag degil, yerel Wayland sunumu. Yukaridaki dusus yalniz
+// "pencere hic gorunmezse" bakar; bu sinifi kaciriyordu.
+// Ayni makinede CDP olcumu: sayfa basligi geldi ama Page.captureScreenshot
+// yaniti 100+ sn gelmedi (yuzey cerceve uretmiyor olabilir).
+// Algilama: ilk yukleme bitince ic yuzey yakalama; ya ZAMAN ASIMI ya da
+// neredeyse tamamen beyaz bitmap -> KALICI isaret + XWayland dususu.
+// Olculemeyen bitmap (-1) tek basina dusus tetiklemez (guvenli taraf).
+// ---------------------------------------------------------------------------
+const BEYAZ_CAPTURE_ZAMANASIMI_MS = 4000;
+
+// SAF: BGRA bitmap'te beyaz piksel orani (>=250/kanal). Olculemezse -1.
+function bitmap_beyaz_orani(bit, genislik, yukseklik) {
+  if (!bit || !(genislik > 0) || !(yukseklik > 0)) return -1;
+  const piksel = genislik * yukseklik;
+  if (piksel * 4 > bit.length) return -1;
+  const adim = Math.max(1, Math.floor(piksel / 200000));
+  let beyaz = 0;
+  let ornek = 0;
+  for (let i = 0; i < piksel; i += adim) {
+    const o = i * 4;
+    if (bit[o] >= 250 && bit[o + 1] >= 250 && bit[o + 2] >= 250) beyaz += 1;
+    ornek += 1;
+  }
+  return ornek ? beyaz / ornek : -1;
+}
+
+// SAF: esik 0.999 — gercek sayfa (beyaz zemin + icerik) bunun belirgin altinda.
+function beyaz_pencere_mi(oran) {
+  return oran >= 0.999;
+}
+
+// SAF karar: yalniz Wayland'de, dusus denenmediyse; goruntu beyazsa ya da
+// yakalama zaman asimina ugradiysa (cerceve uretilmiyor) -> dusus.
+function beyaz_dusus_gerekli_mi(arkaUc, beyazMi, yakalamaBasarisiz, dususDenendi) {
+  if (arkaUc !== 'wayland') return false;
+  if (dususDenendi === true) return false;
+  return beyazMi === true || yakalamaBasarisiz === true;
+}
+
+function arka_uc_isareti_yaz() {
+  try {
+    const yol = xwayland_isareti_yolu();
+    fs.mkdirSync(path.dirname(yol), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(yol, '1\n', { mode: 0o600 });
+    gl('arka uc: kalici XWayland isareti yazildi');
+    return true;
+  } catch (e) {
+    gl('arka uc: isaret yazilamadi: ' + ((e && e.message) || e));
+    return false;
+  }
+}
+
+let beyaz_nobet_kuruldu = false;
+function beyaz_pencere_nobetci_kur() {
+  if (beyaz_nobet_kuruldu) return;
+  beyaz_nobet_kuruldu = true;
+  if (SELFTEST || TANI || TANI_MENU || TANI_AKIS || TANI_GIRIS || TANI_PENCERE) return;
+  if (ARKA_UC.arkaUc !== 'wayland') return;
+  if (!pencere || pencere.isDestroyed()) return;
+  const wc = pencere.webContents;
+  if (!wc) return;
+  let bitti = false;
+  const olcumYap = async (neden) => {
+    if (bitti) return;
+    try {
+      if (!pencere || pencere.isDestroyed() || !pencere.isVisible()) return;
+      if (wc.isLoading()) return;   // yukleme surerken beyaz sayfa normaldir
+      bitti = true;
+      let img = null;
+      let basarisiz = false;
+      try {
+        const zamanasimi = new Promise((_, reddet) => {
+          setTimeout(() => reddet(new Error('yakalama zaman asimi')), BEYAZ_CAPTURE_ZAMANASIMI_MS);
+        });
+        img = await Promise.race([wc.capturePage(), zamanasimi]);
+      } catch { basarisiz = true; }
+      let oran = -1;
+      if (img) {
+        try {
+          const boyut = img.getSize();
+          oran = bitmap_beyaz_orani(img.toBitmap(), boyut.width, boyut.height);
+        } catch { oran = -1; }
+      }
+      gl('arka uc/beyaz: olcum yakalama=' + (basarisiz ? 'BASARISIZ' : 'ok') +
+        ' beyazOran=' + (oran >= 0 ? ('%' + (oran * 100).toFixed(2)) : 'olulemedi') + ' (' + neden + ')');
+      if (beyaz_dusus_gerekli_mi(ARKA_UC.arkaUc, beyaz_pencere_mi(oran), basarisiz, XWAYLAND_ZORLANDI)) {
+        arka_uc_isareti_yaz();
+        arka_uc_dususu_calistir('icerik beyaz/yakalama zaman asimi');
+      }
+    } catch (e) {
+      gl('arka uc/beyaz olcum hatasi: ' + ((e && e.message) || e));
+    }
+  };
+  try {
+    wc.once('did-finish-load', () => {
+      const t = setTimeout(() => { olcumYap('did-finish-load'); }, 2500);
+      t.unref?.();
+    });
+  } catch { }
+  // did-finish-load bu kurulumdan once kactiysa yedek olcum (8 sn):
+  try {
+    const yedek = setTimeout(() => { olcumYap('yedek-8sn'); }, 8000);
+    yedek.unref?.();
+  } catch { }
+}
+
 function arka_uc_nobetci_kur() {
   if (arka_uc_nobet_kuruldu) return;
   arka_uc_nobet_kuruldu = true;
@@ -1981,9 +2108,9 @@ function arka_uc_nobetci_kur() {
   try { bekle.unref(); } catch { }
 }
 
-function arka_uc_dususu_calistir() {
+function arka_uc_dususu_calistir(nedenEtiketi) {
   const hedef = process.env.APPIMAGE;
-  gl('arka uc: yerel Wayland pencere gostermedi -> XWayland dususu deneniyor');
+  gl('arka uc: yerel Wayland ' + (nedenEtiketi || 'pencere gostermedi') + ' -> XWayland dususu deneniyor');
   if (!hedef || !fs.existsSync(hedef)) {
     const neden = 'Pencere görünür olmadı. Uygulamayı kapatıp ARENA_XWAYLAND=1 ile açmayı deneyin.';
     dialog_yerine_bildirim('Pencere açılmadı', neden + ' (XWayland kipi: ARENA_XWAYLAND=1)');
@@ -4163,6 +4290,7 @@ function pencere_olustur() {
   gorunurluk_emniyeti_kur(pencere);
   pencere_yanit_izle(pencere);
   arka_uc_nobetci_kur();
+  beyaz_pencere_nobetci_kur();
 
   // -------------------------------------------------------------------------
   // Kapatma davranışı: pencere kapanınca uygulama kapanmaz → çekmeceye küçülür

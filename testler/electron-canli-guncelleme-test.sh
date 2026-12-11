@@ -150,9 +150,14 @@ else
   tail -8 "$GUNLUK" 2>/dev/null | sed 's/^/      /'
 fi
 
-# 2) Zip doğrulandı (SHA256)
-bekle_kayit "zip DOĞRULANDI" 120
-olc "zip SHA256 ile doğrulandı" "$([ $? -eq 0 ] && echo 1 || echo 0)"
+# 2) Zip doğrulandı (SHA256). KIRILGANLIK DÜZELTMESİ (ölçüldü, temiz kasa
+# koşusu 10/11): eski hâli "zip DOĞRULANDI" satırına bakıyordu ama o satır
+# yalnız ÖNBELLEKTEKİ zip'in anlık durumu için basılır (guncelleme_denetle);
+# ağdan inen yolda hiç görünmez. Doğrulama kanıtı kurulumun kendisidir:
+# electron_calisma_kurulumu sha tutmazsa kurulumu yarıda keser — "çalışma
+# zamanı hazır" satırı bu yüzden doğrulama + kurulum kanıtıdır.
+bekle_kayit "çalışma zamanı hazır" 240
+olc "zip SHA256 ile doğrulandı (kurulum kanıtı)" "$([ $? -eq 0 ] && echo 1 || echo 0)"
 
 KOK="$XDG_DATA_HOME/arena-ai/guncelleme/electron"
 HEDEF="$KOK/$YENI_SURUM"

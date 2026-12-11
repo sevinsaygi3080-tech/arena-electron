@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-11T12:45:56.099Z",
+  "tarih": "2026-12-11T13:56:10.689Z",
   "yigin": [
     1,
     2,
@@ -38,8 +38,8 @@
       "md5": "cd1f415caf6ec276f00e0308bd4463f0"
     },
     ".github/workflows/derle.yml": {
-      "boyut": 3781,
-      "md5": "baa81dfb5ff77c0c243f317577a72059"
+      "boyut": 5576,
+      "md5": "13aad8c649bd4df4b950659e51e29c54"
     },
     ".github/workflows/electron-surum.yml": {
       "boyut": 310,
@@ -146,8 +146,8 @@
       "md5": "b066a86560d2f4fc94d79413c992eebb"
     },
     "testler/electron-canli-guncelleme-test.sh": {
-      "boyut": 9402,
-      "md5": "9f2d90b3756dae87902553ab2a707c2f"
+      "boyut": 9880,
+      "md5": "a2b9dc07b705afa9331c92c8405acaea"
     },
     "testler/electron-devir-gercek-test.sh": {
       "boyut": 8130,

@@ -165,8 +165,13 @@ if [ "${ARENA_E2E:-0}" = "1" ]; then
   kos_e2e devir-gercek ./testler/devir-gercek-test.sh
   kos_e2e electron-devir-gercek ./testler/electron-devir-gercek-test.sh
   kos_e2e electron-canli ./testler/electron-canli-guncelleme-test.sh
+  # Duman ölçümü: yayımlanmış AppImage'ın temiz-makine açılış/kapanış kapısı
+  # (sha/--surum/--selftest/--tani/GUI). Elle liste yerine ölçülebilir maddeler.
+  kos_e2e duman ./derle-kapisi.sh --smoke output/ArenaAI-x86_64.AppImage
 else
   printf '==> %-14s ATLANDI (ARENA_E2E=1 + derlenmiş AppImage gerekir)\n' devir-gercek
+  atlanan=$((atlanan + 1))
+  printf '==> %-14s ATLANDI (ARENA_E2E=1 + derlenmiş AppImage gerekir)\n' duman
   atlanan=$((atlanan + 1))
 fi
 

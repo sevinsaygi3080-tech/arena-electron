@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-11T01:15:04.680Z",
+  "tarih": "2026-12-11T08:33:21.062Z",
   "yigin": [
     1,
     2,
@@ -62,8 +62,8 @@
       "md5": "28dce568538629722e15329e02f78474"
     },
     "derle-kapisi.sh": {
-      "boyut": 6458,
-      "md5": "fff525b64b80b32a2c147715ca49d764"
+      "boyut": 13543,
+      "md5": "6d59f8fa6cdd4244e2f403cd2ed68141"
     },
     "guncelleme-imzala.sh": {
       "boyut": 6575,
@@ -174,8 +174,8 @@
       "md5": "3e3950e024a0ee0724fdf37b798fe6da"
     },
     "testler/hepsi.sh": {
-      "boyut": 8916,
-      "md5": "bfad8bb57e28b029c0f9484fbc8deca6"
+      "boyut": 9274,
+      "md5": "513b25b95ff6babc7333e172966361cf"
     },
     "testler/menu-test.js": {
       "boyut": 7062,

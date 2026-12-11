@@ -139,6 +139,7 @@ kos_node electron-devir testler/electron-devir-test.js
 # Yerel depo yayını (v3.107): uzak repo/minisign/zsyncmake OLMADAN paket üretimi
 kos yerel-yayin ./testler/yerel-yayin-test.sh
 kos ayna-paket ./testler/ayna-paket-test.sh
+kos anahtar-tatbikat ./testler/anahtar-tatbikat-test.sh
 
 # --- Yarım derleme teyidi (v3.111): AppImage yalnız output/work/ altında
 # kaldıysa derleme son mv adımından ÖNCE durmuş demektir (ölçüldü: dışarıdan

@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.7.0"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.120.0"
+BETIK_SURUM="3.121.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.7.0, SHASUMS256.txt). Baska surumde kullanilmaz.
@@ -698,7 +698,38 @@ function istem_ipuclari_duzelt(oturum) {
     gl('client-hints bağlanamadı: ' + ((e && e.message) || e));
   }
 }
-const TEK_ORNEK = app.requestSingleInstanceLock();
+// v3.121 — TEK ÖRNEK KİLİDİ: DEVİR SONRASI yeni örnek, eski örneğin kilidi
+// tamamen bırakmadan başlayabilir → kilidi alamaz → ÇIKIŞ (sessiz!) → geri
+// dönüş kabuğu "yeni sürüm açılmadı" sanır → eski sürüm geri konur.
+// ÖLÇÜLDÜ (canlı deneme): devir sonrası yeni örnek "çekmece oluşturuldu"
+// logundan sonra 6 sn içinde sessizce öldü; ~/.config/Arena AI/SingletonLock
+// BAŞKA bir örnek tarafından tutuluyordu; devir-sonrasi.log boştu (çökme
+// izi yok → ÇIKIŞ, çökme değil).
+//
+// ÇÖZÜM: devir yolunda (ARENA_DEVRAL=1) kilit alınamazsa HEMEN çıkma — kısa
+// aralıklarla 20 sn yeniden dene. Normal ikinci örnekte davranış AYNI kalır
+// (mevcut örneğe odaklanılır, yeni örnek çıkar).
+function tek_ornek_kilidi_al() {
+  const uyku = (ms) => {
+    try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { }
+  };
+  if (app.requestSingleInstanceLock()) return true;
+  if (process.env.ARENA_DEVRAL !== '1') {
+    gl('tek örnek: kilit alınamadı — başka bir örnek çalışıyor');
+    return false;
+  }
+  gl('tek örnek: devir sonrası kilit alınamadı — 20 sn bekleniyor');
+  for (let i = 1; i <= 20; i++) {
+    uyku(1000);
+    if (app.requestSingleInstanceLock()) {
+      gl('tek örnek: devir sonrası kilit ' + i + ' sn sonra alındı');
+      return true;
+    }
+  }
+  gl('tek örnek: devir sonrası kilit 20 sn içinde ALINAMADI');
+  return false;
+}
+const TEK_ORNEK = tek_ornek_kilidi_al();
 // Simge: paketleme sirasinda AppDir kokune (bir ust dizin) ve usr/share/icons
 // altina konur. Iki yeri de dene; hicbiri yoksa gomulu yedek simge kullanilir.
 const SIMGE_AYARLARI = [
@@ -738,6 +769,10 @@ const TANI_PENCERE = process.argv.includes('--tani-pencere');
 
 const CEREZ_AKTAR = process.argv.includes('--cerez-aktar');
 const TANI = process.argv.includes('--tani');
+// v3.121 — TANI: "Güncelleme var" bildiriminin TIKLAMASINI programatik tetikler.
+// Neden: masaüstü bildirimine programatik tıklanamaz; tıklama→kurulum→devir
+// yolunun uçtan uca ÖLÇÜLMESİ için. Üretimde bu bayrak yoktur.
+const TANI_GUNCELLEME = process.argv.includes('--tani-guncelleme');
 const DESTEK_BILGISI = process.argv.includes('--destek-bilgisi');
 // v3.113 — `--surum`: pencere AÇMADAN sürüm + yapım kaynağı yaz, çık.
 // Duman testinin ilk adımı: dosya çalışıyor mu, hangi sürüm, Xorg gerekmez.
@@ -855,7 +890,9 @@ function ayna_indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
 
 // ---- semver + güncelleme doğrulama çekirdeği ----
 // Tek kaynak: app/guncelleme-cekirdek.js (+ app/surum.js, app/blake2b.js).
-const { surum_coz, surum_karsilastir, manifest_dogrula, guncelleme_karari, minisign_dogrula, blake2b512_saf } = require('./guncelleme-cekirdek.js');
+const { surum_coz, surum_karsilastir, manifest_dogrula, guncelleme_karari, minisign_dogrula, blake2b512_saf,
+        guncelleme_bildirim_anahtari, guncelleme_bildirim_gerekiyor, guncelleme_tekrar_kurulum_gerekli,
+        guncelleme_tiklama_karari, guncelleme_dongusu_var } = require('./guncelleme-cekirdek.js');
 
 // ---------------------------------------------------------------------------
 // v3.61 — UZAK GUNCELLEME KAYNAGI (AYNA)
@@ -1609,6 +1646,53 @@ let GUNCELLEME_DURUM = {
 };
 let guncelleme_menu_ogesi = null;
 
+// ---------------------------------------------------------------------------
+// v3.121 — TIKLANABİLİR "GÜNCELLEME VAR" BİLDİRİMİ (çalışırken uyarı)
+//
+// ÖLÇÜLEN BOŞLUK (kullanıcı gözlemi, v3.120): "diğer uygulamalarda çalışırken
+// sadece bir güncelleme var uyarısı veriyor; tıklayınca sessizce güncelliyor,
+// sonra pencere kısa süreliğine kapanıp açılıyor". Bizde:
+//   * masaüstünde "güncelleme var" uyarısı YOK (bildirim yalnız kurulum
+//     BİTTİKTEN SONRA çıkıyordu),
+//   * tıklama guncelleme_yeniden_baslat()'ı çağırıyordu → pencere geometrisi
+//     (konum/boyut) korunmadan açılıyordu.
+// Artık: tıklanabilir TEK "Güncelleme var: sürüm X" bildirimi; tıklama →
+// kurulum tamamlanır → HEMEN devir (devir_yap: geometri + .bak geri dönüş).
+// ---------------------------------------------------------------------------
+const GUNCELLEME_BILDIRILAN = new Set();   // 'kanal:sürüm' — aynı sürüm için TEK bildirim
+let GUNCELLEME_KURULDU_SURUM = null;       // bu oturumda kurulan sürüm (tekrar kurulum koruması)
+let GUNCELLEME_ELEKTRON_SOZU = null;       // { surum, soz } — kurulum sürerken tıklama
+// v3.121 — Periyodik denetim aralığı: uygulama ÇALIŞIRKEN güncelleme varsa
+// bildirimi çıksın. 30 dk: ağ trafiği (GitHub kanal denetimi) makul kalsın.
+const GUNCELLEME_DENETIM_ARALIG_MS = 30 * 60 * 1000;
+
+// v3.121 — KALICI KURULUM İŞARETİ: hangi sürümün kurulduğu bilinir.
+// (a) periyodik denetim aynı sürümü tekrar kurmaz,
+// (b) paketteki sürüm ÇALIŞAN sürümle uyuşmuyorsa yeniden başlatma
+//     döngüsü (kur → devir → aynı sürüm → kur → devir…) oluşmaz.
+function guncelleme_kurulum_isareti_yolu() {
+  const temel = process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state');
+  return path.join(temel, 'arena-ai', 'guncelleme-kuruldu.json');
+}
+function guncelleme_kurulum_isareti_oku() {
+  try {
+    const n = JSON.parse(fs.readFileSync(guncelleme_kurulum_isareti_yolu(), 'utf8'));
+    if (!n || typeof n.surum !== 'string' || !n.surum) return null;
+    return n;
+  } catch { return null; }
+}
+function guncelleme_kurulum_isareti_yaz(surum) {
+  try {
+    const yol = guncelleme_kurulum_isareti_yolu();
+    fs.mkdirSync(path.dirname(yol), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(yol, JSON.stringify({ surum: String(surum), zaman: Date.now() }), { mode: 0o600 });
+    return true;
+  } catch (e) {
+    gl('güncelleme: kurulum işareti yazılamadı — ' + ((e && e.message) || e));
+    return false;
+  }
+}
+
 // v3.103 — Tıklanabilir bildirim: güncelleme kurulduktan sonra "yeniden başlat"
 // düğmesi. Masaüstü bildirimi tıklanınca guncelleme_yeniden_baslat() çalışır.
 // Dönüş: bildirim gösterildiyse true (çağıran yedek bildirim göstermez).
@@ -1621,6 +1705,33 @@ function bildirim_tiklanabilir(baslik, govde, tiklama) {
     n.show();
     return true;
   } catch { return false; }
+}
+
+// v3.121 — TEK, TIKLANABİLİR "GÜNCELLEME VAR" BİLDİRİMİ.
+// Dönüş: bildirim (şimdi ya da daha önce) gösterildiyse true.
+function guncelleme_bildirimi_goster(surum, kanal, tiklama) {
+  const anahtar = guncelleme_bildirim_anahtari(kanal, surum);
+  if (!guncelleme_bildirim_gerekiyor(GUNCELLEME_BILDIRILAN, anahtar)) {
+    gl('güncelleme: bildirim zaten gösterildi (' + anahtar + ')');
+    return true;
+  }
+  const gosterildi = bildirim_tiklanabilir(
+    'Güncelleme var: sürüm ' + surum,
+    'Tıklayın — güncelleme uygulanır ve uygulama yeniden açılır.',
+    tiklama);
+  if (gosterildi) GUNCELLEME_BILDIRILAN.add(anahtar);
+  else gl('güncelleme: bildirim gösterilemedi (' + anahtar + ') — masaüstü bildirimi desteklenmiyor');
+  // v3.121 — TANI: tıklama yolunu programatik ölç (masaüstü bildirimine
+  // tıklanamaz; ölçüm bunun yerine yapılır).
+  if (TANI_GUNCELLEME) {
+    try {
+      setTimeout(() => {
+        gl('TANI: güncelleme bildirimine tıklanıyor (' + anahtar + ')');
+        try { tiklama(); } catch (e) { gl('TANI: tıklama hatası — ' + ((e && e.message) || e)); }
+      }, 1500);
+    } catch { }
+  }
+  return gosterildi;
 }
 
 // v3.104 — ONAYSIZ: soru sormaz. Hazır paketi yerleştirir ve boşta devri planlar.
@@ -1747,12 +1858,23 @@ async function guncelleme_denetle(elle) {
 
         // Çalışma zamanı değişimi: yalnız çalışan sürümden YENİYSE yapılır.
         if (surum_karsilastir(eb.surum, eb.kurulu) === 1) {
-          const k = await electron_calisma_kurulumu(eb.surum, eb.sha256);
+          // v3.121 — Kurulum sözü saklanır: bildirime tıklandığında indirme
+          // bitmemişse beklemez, kurulumun bitmesini bekler.
+          if (!GUNCELLEME_ELEKTRON_SOZU || GUNCELLEME_ELEKTRON_SOZU.surum !== eb.surum) {
+            GUNCELLEME_ELEKTRON_SOZU = {
+              surum: eb.surum,
+              soz: electron_calisma_kurulumu(eb.surum, eb.sha256),
+            };
+          }
+          const k = await GUNCELLEME_ELEKTRON_SOZU.soz;
           if (k.basarili) {
             elektronCalisma = { surum: k.surum };
             gl('güncelleme: Electron ' + k.surum + ' çalışma zamanı hazır — boşta devirle etkinleşecek');
             devir_planla('Electron ' + k.surum, { tur: 'electron', bin: k.bin, appDir: k.appDir });
-            if (elle) {
+            // v3.121 — TIKLANABİLİR bildirim (Electron kanalı): tıklayınca
+            // kurulum tamamlanır ve uygulama yeni çalışma zamanıyla açılır.
+            const gosterildi = guncelleme_bildirimi_goster(k.surum, 'electron', () => { guncelleme_simdi('electron'); });
+            if (!gosterildi && elle) {
               try {
                 dialog_yerine_bildirim('Yeni Electron ' + k.surum + ' hazır',
                   'Kurulu: ' + eb.kurulu + '. Boşta kalınca yeni Electron ile açılacak — yeniden derleme gerekmez.');
@@ -1794,6 +1916,8 @@ async function guncelleme_denetle(elle) {
     gl('güncelleme: mevcut=' + mevcut + ' yerel=' + k.manifest.surum + ' karar=' + karar.durum);
     if (karar.durum === 'yeni') {
       GUNCELLEME_DURUM.bulunan = { surum: k.manifest.surum, manifest: k.manifest, kaynak: klasor };
+      // v3.121 — "Güncelleme var" uyarısı (tıklanabilir) — kurulum yapılmadan ÖNCE.
+      guncelleme_bildirimi_goster(k.manifest.surum, 'uygulama', () => { guncelleme_simdi('uygulama'); });
       guncelleme_bildir_ve_sor(elle);
       guncelleme_menuyu_guncelle();
       return { durum: 'yeni', surum: k.manifest.surum, kaynak: klasor };
@@ -1876,6 +2000,8 @@ async function guncelleme_denetle(elle) {
 
   if (ayna.durum === 'indirildi') {
     GUNCELLEME_DURUM.bulunan = { surum: ayna.manifest.surum, manifest: ayna.manifest, kaynak: 'drive' };
+    // v3.121 — "Güncelleme var" uyarısı (tıklanabilir) — kurulum yapılmadan ÖNCE.
+    guncelleme_bildirimi_goster(ayna.manifest.surum, 'uygulama', () => { guncelleme_simdi('uygulama'); });
     guncelleme_bildir_ve_sor(elle);
     guncelleme_menuyu_guncelle();
     return { durum: 'yeni', surum: ayna.manifest.surum, kaynak: 'drive' };
@@ -1912,6 +2038,30 @@ function guncelleme_uygula() {
     gl('güncelleme: kurulum zaten sürüyor (' + b.surum + ') — çift tıklama yoksayıldı');
     return { basarili: false, neden: 'kurulum sürüyor' };
   }
+  // v3.121 — TEKRAR KURULUM KORUMASI. Periyodik denetim (30 dk) aynı sürümü
+  // her seferinde yeniden kurardı (her kurulumda 100+ MB yeniden yazma).
+  if (!guncelleme_tekrar_kurulum_gerekli(GUNCELLEME_KURULDU_SURUM, b.surum)) {
+    gl('güncelleme: ' + b.surum + ' bu oturumda zaten kuruldu — tekrar kurulmuyor');
+    try { devir_planla(b.surum); } catch { }
+    guncelleme_bildirimi_goster(b.surum, 'uygulama', () => { guncelleme_simdi('uygulama'); });
+    guncelleme_menuyu_guncelle();
+    return { basarili: true, surum: b.surum, tekrar: true };
+  }
+  // v3.121 — YENİDEN BAŞLATMA DÖNGÜSÜ KORUMASI. Paket daha önce kurulmuş ama
+  // çalışan sürümle UYUŞMUYORSA: kur → devir → aynı sürüm → kur → devir…
+  // sonsuz döngü olurdu. Ölçüldü (v3.121 canlı deneme: paket sürümü
+  // 3.122.0, çalışan sürüm 3.121.0 → her açılışta yeniden kurma).
+  const isaret = guncelleme_kurulum_isareti_oku();
+  if (guncelleme_dongusu_var(isaret && isaret.surum, app.getVersion(), b.surum)) {
+    const neden = 'Sürüm ' + b.surum + ' kuruldu ama çalışan sürüm ' + app.getVersion() +
+      ' ile uyuşmuyor — yeniden başlatma döngüsü engellendi (işaret: ' +
+      guncelleme_kurulum_isareti_yolu() + ').';
+    GUNCELLEME_DURUM.hata = neden;
+    gl('güncelleme: ' + neden);
+    dialog_yerine_bildirim('Güncelleme kurulamadı', neden +
+      ' Paket yayıncısı sürümü düzeltmeli; işaret dosyası silinerek yeniden denenebilir.');
+    return { basarili: false, neden: neden };
+  }
   GUNCELLEME_DURUM.kuruluyor = true;
   try {
     const hedef = guncelleme_hedef_dosya();
@@ -1942,17 +2092,16 @@ function guncelleme_uygula() {
     }
 
     GUNCELLEME_DURUM.sonuclandi = true;
+    GUNCELLEME_KURULDU_SURUM = b.surum;
+    guncelleme_kurulum_isareti_yaz(b.surum);
     GUNCELLEME_DURUM.bulunan = null;
     gl('güncelleme: ' + b.surum + ' yerleştirildi (' + hedef + '), yedek: ' + y.yedek);
     // v3.104 — Yerleştirme başarılı: pencereyi kapatmadan boşta devri planla.
     // Gmail/oturum çerezleri diske yazılıp yeni AppImage aynı userData ile açılır.
     try { devir_planla(b.surum); } catch { }
-    const gosterildi = bildirim_tiklanabilir(
-      'Güncelleme kuruldu',
-      'Sürüm ' + b.surum + ' yerleştirildi. Uygulama boşta kalınca otomatik olarak ' +
-      'yeni sürümle yeniden açılır. Hemen açmak için bu bildirime tıklayın.',
-      () => { try { guncelleme_yeniden_baslat(); } catch { } }
-    );
+    // v3.121 — Artık "kuruldu" değil, TIKLANABİLİR "Güncelleme var" bildirimi:
+    // tıklayınca sessizce yeni sürüme geçilir (pencere kapanıp açılır).
+    const gosterildi = guncelleme_bildirimi_goster(b.surum, 'uygulama', () => { guncelleme_simdi('uygulama'); });
     if (!gosterildi) {
       dialog_yerine_bildirim(
         'Güncelleme kuruldu',
@@ -2056,18 +2205,34 @@ function devir_uygun_mu() {
 function yeni_sureci_baslat(hedef, yedek, ...ekArg) {
   const env = { ...process.env, ARENA_DEVRAL: '1' };
   delete env.APPDIR; delete env.OWD; delete env.ARGV0;   // eski mount ortamını taşıma
+  // v3.121 — ÖLÇÜLEN KÖR NOKTA: yeni süreç ">/dev/null 2>&1" ile başlatılıyordu.
+  // Çökerse (ya da erken çıkarsa) SEBEP görünmüyordu; ölçüm: devir sonrası
+  // yeni örnek 2 sn içinde sessizce kapanmıştı ve nedeni yazılamıyordu.
+  // Artık yeni sürecin stdout/stderr'ı devir günlüğüne yazılır.
+  // NOT: yol hesabı path/os BAĞIMLILIĞI OLMAZ (devir işlevi test kumanda
+  // yalın çalıştırılıyor; eksik global çökme üretirdi).
+  const stateTemel = String(process.env.XDG_STATE_HOME ||
+    ((process.env.HOME || '') + '/.local/state'));
+  let devirGunluk = stateTemel + '/arena-ai/devir-sonrasi.log';
+  if (devirGunluk.charAt(0) !== '/') devirGunluk = '/tmp/arena-ai-devir-sonrasi.log';
+  // v3.121 — Devir günlüğü ORTAM DEĞİŞKENİYLE taşınır (argüman DEĞİL):
+  // argüman sırası bozulursa devir bayrakları (ek argümanlar) eski sürüme
+  // geçmez — ölçüldü: argümanla denendi, ek argümanlar bozuldu.
+  env.ARENA_DEVRIR_GUNLUK = devirGunluk;
   // v3.112 — geri dönüş İŞARET BIRAKIR: kullanıcı sessizce eski sürüme
   // döndüğünü fark etmiyordu ("güncelleme çalışmıyor" gizemi). İşareti bir
   // sonraki açılış okur, günlüğe yazar ve kullanıcıya SÖYLER.
   const geriIsaret = String(hedef || '') + '.geri-donus';
   const kabuk = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; ' +
     'hedef="$1"; yedek="$2"; isaret="$3"; shift 3; ' +
-    '"$hedef" "$@" >/dev/null 2>&1 & y=$!; ' +
+    'gunluk="${ARENA_DEVRIR_GUNLUK:-/tmp/arena-ai-devir-sonrasi.log}"; ' +
+    'mkdir -p "$(dirname "$gunluk")" 2>/dev/null; ' +
+    '"$hedef" "$@" >>"$gunluk" 2>&1 & y=$!; ' +
     'sleep 10; if kill -0 "$y" 2>/dev/null; then exit 0; fi; ' +
     'if [ -n "$yedek" ] && [ -f "$yedek" ]; then ' +
     'mv -f "$yedek" "$hedef"; ' +
     'if [ -n "$isaret" ]; then printf "%s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$isaret" 2>/dev/null; fi; ' +
-    'exec "$hedef" "$@"; fi';
+    'exec "$hedef" "$@" >>"$gunluk" 2>&1; fi';
   const c = require('node:child_process').spawn('/bin/sh',
     ['-c', kabuk, 'sh', String(process.pid), hedef, String(yedek || ''), geriIsaret].concat(ekArg || []),
     { detached: true, stdio: 'ignore', env });
@@ -2110,6 +2275,53 @@ async function devir_yap() {
   app.quit();
 }
 setInterval(() => { if (devir_uygun_mu()) devir_yap(); }, 15000).unref();
+
+// v3.121 — HEMEN DEVİR: bildirime tıklandığında 60 sn boşta bekleme OLMAZ.
+// devir_yap zaten pencere durumunu kaydedip (devir_pencere_durumu_yaz) çerezleri
+// yazıp yeni süreci başlatır; ayrıca .bak geri dönüşü vardır.
+// (Eski yol guncelleme_yeniden_baslat() pencere geometrisini kaydetmiyordu.)
+function devir_hemen_yap(neden) {
+  if (!DEVIR_BEKLIYOR) {
+    gl('güncelleme: hemen devir isteği — bekleyen devir yok');
+    return { basarili: false, neden: 'bekleyen devir yok' };
+  }
+  gl('güncelleme: HEMEN devir — ' + (neden || 'kullanıcı istedi') + ' (boşta bekleme yok)');
+  try {
+    devir_yap();
+  } catch (e) {
+    const h = 'hemen devir: ' + ((e && e.message) || e);
+    gl('güncelleme: ' + h);
+    return { basarili: false, neden: h };
+  }
+  return { basarili: true };
+}
+
+// v3.121 — Bildirim tıklaması işleyicisi: kurulumu tamamla, sonra HEMEN devir.
+async function guncelleme_simdi(kanal) {
+  const k = String(kanal || 'uygulama');
+  gl('güncelleme: bildirime tıklandı (' + k + ') — hemen uygulanıyor');
+  // 1) Electron kanalı: kurulum (indirme) hâlâ sürüyorsa bekle.
+  if (k === 'electron' && GUNCELLEME_ELEKTRON_SOZU) {
+    try { await GUNCELLEME_ELEKTRON_SOZU.soz; }
+    catch (e) { gl('güncelleme: Electron kurulumu başarısız — ' + ((e && e.message) || e)); }
+  }
+  // 2) Uygulama paketi: kurulum yapılmadıysa (önceki denemede başarısız olduysa) şimdi yap.
+  if (GUNCELLEME_DURUM.bulunan) {
+    const sonuc = guncelleme_uygula();
+    if (!sonuc || !sonuc.basarili) {
+      const neden = (sonuc && sonuc.neden) || 'kurulum başarısız';
+      gl('güncelleme: kurulum başarısız — devir yapılmıyor (' + neden + ')');
+      try { dialog_yerine_bildirim('Güncelleme uygulanamadı', neden); } catch { }
+      return { basarili: false, neden: neden };
+    }
+  }
+  const karar = guncelleme_tiklama_karari(DEVIR_BEKLIYOR, false);
+  if (karar !== 'devir') {
+    gl('güncelleme: tıklama kararı=' + karar + ' — devir yok');
+    return { basarili: false, neden: 'bekleyen güncelleme yok' };
+  }
+  return devir_hemen_yap('bildirim tıklaması');
+}
 
 // ---------------------------------------------------------------------------
 // v3.109 — PENCERE DURUMU devirle TAŞINIR.
@@ -5457,6 +5669,18 @@ if (TANI) {
   // Ağ'a ÇIKMAZ: yalnız yerel klasör okunur (kullanıcı kararı: yayın yok).
   if (!SELFTEST && !TANI && !TANI_GIRIS && !TANI_AKIS && !TANI_PENCERE && !CEREZ_AKTAR) {
     setTimeout(() => { Promise.resolve().then(() => guncelleme_denetle(false)).catch((e) => { gl('güncelleme denetimi: ' + ((e && e.message) || e)); }); }, 4000);
+    // v3.121 — PERİYODİK DENETİM: uygulama ÇALIŞIRKEN yeni sürüm varsa
+    // "Güncelleme var" bildirimi çıksın (diğer AppImage uygulamalarının
+    // davranışı). Kurulum sürerken denetim yapılmaz.
+    try {
+      const periyot = setInterval(() => {
+        if (GUNCELLEME_DURUM.kuruluyor) return;
+        Promise.resolve().then(() => guncelleme_denetle(false)).catch((e) => {
+          gl('güncelleme periyodik denetimi: ' + ((e && e.message) || e));
+        });
+      }, GUNCELLEME_DENETIM_ARALIG_MS);
+      if (periyot.unref) periyot.unref();
+    } catch { }
   }
 
   // Tüm oturum için tarayıcı kimliği (Cloudflare bot kontrolünü önler)

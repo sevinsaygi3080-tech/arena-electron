@@ -59,4 +59,57 @@ function minisign_dogrula(icerikTamponu, imzaMetni, genelAnahtarB64) {
   }
 }
 
-module.exports = { surum_coz, surum_karsilastir, minisign_dogrula, manifest_dogrula, guncelleme_karari, blake2b512_saf };
+// ---------------------------------------------------------------------------
+// v3.121 — TIKLANABİLİR "GÜNCELLEME VAR" BİLDİRİMİ: saf karar parçaları.
+//
+// ÖLÇÜLEN BOŞLUK (kullanıcı gözlemi, v3.120): masaüstünde "güncelleme var"
+// uyarısı YOK; bildirim yalnız kurulum BİTTİKTEN SONRA çıkıyordu ve
+// tıklamak pencere geometrisini korumadan yeniden başlatıyordu.
+// Bu dört saf işlev kararı ölçülebilir hale getirir (ağ/Electron gerekmez).
+// ---------------------------------------------------------------------------
+
+// 'kanal:sürüm' — bildirim tekrarı (spam) korumasının anahtarı.
+function guncelleme_bildirim_anahtari(kanal, surum) {
+  return String(kanal == null ? '' : kanal) + ':' + String(surum == null ? '' : surum);
+}
+
+// Bu anahtar için bildirim gösterilmeli mi? (koleksiyon Set ya da dizi olabilir)
+function guncelleme_bildirim_gerekiyor(bildirilenler, anahtar) {
+  if (!bildirilenler) return true;
+  if (typeof bildirilenler.has === 'function') return !bildirilenler.has(anahtar);
+  if (Array.isArray(bildirilenler)) return bildirilenler.indexOf(anahtar) < 0;
+  return true;
+}
+
+// Aynı sürüm bu oturumda zaten kuruldu mu? (periyodik denetimde tekrar
+// kurulum — 100+ MB yeniden yazma — olmasın)
+function guncelleme_tekrar_kurulum_gerekli(kurulduSurum, hedefSurum) {
+  if (hedefSurum == null || hedefSurum === '') return true;
+  if (kurulduSurum == null || kurulduSurum === '') return true;
+  return String(kurulduSurum) !== String(hedefSurum);
+}
+
+// Bildirim tıklaması kararı: 'kur' | 'devir' | 'yok'
+//   devirBekliyor  : kurulum bitti, devir sırası bekliyor
+//   kurulumGerekli : kurulum henüz yapılmadı (önce kur, sonra devir)
+function guncelleme_tiklama_karari(devirBekliyor, kurulumGerekli) {
+  if (kurulumGerekli === true) return 'kur';
+  if (devirBekliyor === true) return 'devir';
+  return 'yok';
+}
+
+// Yeniden başlatma DÖNGÜSÜ var mı?
+//   isaretSurum  : daha önce kurulan sürüm (kalıcı işaret)
+//   calisanSurum : şu an çalışan uygulamanın sürümü
+//   paketSurum   : kurulacak paketin sürümü
+// Döngü şartı: paket zaten kurulmuş (işaret == paket) AMA çalışan sürüm
+// pakettekiyle uyuşmuyor → kur → devir → aynı sürüm → kur → devir… sonsuz.
+function guncelleme_dongusu_var(isaretSurum, calisanSurum, paketSurum) {
+  if (!isaretSurum || !paketSurum) return false;
+  if (String(isaretSurum) !== String(paketSurum)) return false;
+  return String(calisanSurum) !== String(paketSurum);
+}
+
+module.exports = { surum_coz, surum_karsilastir, minisign_dogrula, manifest_dogrula, guncelleme_karari, blake2b512_saf,
+  guncelleme_bildirim_anahtari, guncelleme_bildirim_gerekiyor, guncelleme_tekrar_kurulum_gerekli, guncelleme_tiklama_karari,
+  guncelleme_dongusu_var };

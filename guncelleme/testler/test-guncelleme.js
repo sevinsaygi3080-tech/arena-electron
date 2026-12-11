@@ -177,8 +177,26 @@ kontrol('Ed (önceden özetlenmemiş) reddedilir', cekirdek.minisign_dogrula(ice
       /app\.quit\(\)/.test(yb) && !/app\.exit\(0\)/.test(yb));
     kontrol('APPIMAGE yoksa yeniden başlatma denenmez',
       /if \(!hedef \|\| !fs\.existsSync\(hedef\)\)/.test(yb));
-    kontrol('kurulum bildirimi tıklanınca yeniden başlatır',
-      /bildirim_tiklanabilir\(/.test(uy) && /guncelleme_yeniden_baslat\(\)/.test(uy));
+    // v3.121 — Tıklanabilir bildirim artık "Güncelleme var" biçiminde ve
+    // tıklama ESKİ yolu (guncelleme_yeniden_baslat — geometri kaybolur)
+    // değil, GEOMETRİ + .bak GERİ DÖNÜŞ KORUMALI devir yolunu izler.
+    // Ölçüm güçlendirildi: tıklamanın GERÇEKTEN yeni süreç başlatıp
+    // uygulamayı kapattığına kadar zincir doğrulanır.
+    const gb = ayikla('guncelleme_bildirimi_goster') || '';
+    const gs = ayikla('guncelleme_simdi') || '';
+    const dh = ayikla('devir_hemen_yap') || '';
+    const dy = ayikla('devir_yap') || '';
+    kontrol('kurulum bildirimi tıklanabilir (tek "Güncelleme var" bildirimi)',
+      /guncelleme_bildirimi_goster\(/.test(uy) && /bildirim_tiklanabilir\(/.test(gb)
+      && /'Güncelleme var: sürüm '/.test(gb));
+    kontrol('bildirim tıklaması yeniden başlatma yolunu izler',
+      /guncelleme_simdi\(/.test(uy) && /devir_hemen_yap\(/.test(gs) && /devir_yap\(\)/.test(dh));
+    kontrol('yeniden başlatma app.relaunch kullanmaz (tek-örnek kilidi yarışı) — devir yolunda da',
+      !/app\.relaunch\(/.test(dy));
+    kontrol('devir yeni AppImage yolundan açılır ve çıkış app.quit() ile',
+      /yeni_sureci_baslat\(/.test(dy) && /app\.quit\(\)/.test(dy));
+    kontrol('devir pencere durumunu (geometri) yazar ve .bak yedeğini kullanır',
+      /devir_pencere_durumu_yaz\(\)/.test(dy) && /'\.bak'/.test(dy));
   console.log('SONUÇ: ' + gecen + '/' + (gecen + kalan));
   process.exit(kalan === 0 ? 0 : 1);
 })();

@@ -1,5 +1,52 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.121.0] — 2026-12-10/11
+### Çalışırken "Güncelleme var" uyarısı; tıklayınca sessiz güncelleme + pencere yeniden açılır
+
+Ölçülen boşluk (kullanıcı gözlemi): "diğer uygulamalarda çalışırken sadece bir
+güncelleme var uyarısı veriyor; seçince/tıklayınca sessizce güncelliyor, sonra
+uygulama penceresi kısa süreliğine kapanıp açılıyor". Bizde:
+- masaüstünde "güncelleme var" uyarısı **yoktu**; bildirim yalnız kurulum
+  bittikten sonra çıkıyordu,
+- tıklama `guncelleme_yeniden_baslat()`'ı çağırıyordu → pencere **geometrisi
+  (konum/boyut) korunmadan** açılıyordu,
+- Electron çalışma zamanı kanalında tıklanabilir bildirim hiç yoktu.
+
+v3.121.0:
+1. **Tek, tıklanabilir "Güncelleme var: sürüm X" bildirimi** — kurulumdan
+   *önce* çıkar (yerel klasör, Drive aynası ve Electron kanalı).
+2. **Tıklama → kurulum tamamlanır → hemen devir**: 60 sn boşta bekleme olmaz;
+   yeni süreç penceresi eski geometriyle açılır ve `.bak` geri dönüşü korunur.
+3. **Periyodik denetim** (30 dk): uygulama çalışırken yeni sürüm varsa uyarı
+   çıkar (eskiden yalnız açılışta denetleniyordu).
+4. **Tekrar kurulum koruması**: periyodik denetim aynı sürümü her seferinde
+   yeniden kurmasın (her kurulumda 100+ MB yeniden yazma).
+
+### Canlı ölçüm sırasında bulunan ve düzeltilen iki ürün hatası
+
+**A. Yeniden başlatma döngüsü.** Paket sürümü çalışan sürümle uyuşmazsa
+kur → devir → aynı sürüm → kur → devir… sonsuz döngü. Ölçüldü (canlı deneme):
+paket 3.122.0, çalışan 3.121.0 → her açılışta yeniden kurma. Artık kalıcı
+kurulum işareti (`~/.local/state/arena-ai/guncelleme-kuruldu.json`) tutulur;
+uyuşmazsa döngü engellenir ve kullanıcıya sebep yazılır.
+
+**B. Devir sonrası yeni örnek sessizce ölüyordu.** Ölçüldü: devir sonrası yeni
+örnek "çekmece oluşturuldu" logundan sonra ~6 sn içinde kayboluyordu; stderr
+`/dev/null` olduğu için sebep görünmüyordu. İki düzeltme:
+- devir sonrası stdout/stderr artık `~/.local/state/arena-ai/devir-sonrasi.log`
+  dosyasına yazılır (kör nokta kapandı),
+- **tek-örnek kilidi**: yeni örnek eski örnek kilidi bırakmadan başlarsa
+  sessizce çıkıyordu → "yeni sürüm açılmadı" → geri dönüş → güncelleme
+  uygulanmıyordu. Artık devir yolunda kilit alınamazsa 20 sn bekleniyor.
+  Ölçüm: "tek örnek: devir sonrası kilit 10 sn sonra alındı".
+
+Ölçümler: yeni `guncelleme-bildirim-test` **42/42** · canlı uçtan uca deneme
+(gerçek AppImage, imzalı 3.122.0 paketi): bildirim kurulumdan önce çıktı, tek
+bildirim çıktı, tıklama → "HEMEN devir (boşta bekleme yok)" → yeni süreç →
+"devir: pencere durumu geri yüklendi (1280x696)" (geometri korundu) · döngü
+koruması çalıştı · tek-örnek beklemesi çalıştı · `--tani-guncelleme` teşhis
+bayrağıyla tıklama programatik olarak ölçülebiliyor.
+
 ## [3.120.0] — 2026-12-10
 ### Beyaz pencere nöbetçisi: görünür ama içerik çizilemezse otomatik XWayland düşüşü
 

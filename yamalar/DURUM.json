@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-11T08:33:21.062Z",
+  "tarih": "2026-12-11T09:08:39.896Z",
   "yigin": [
     1,
     2,
@@ -66,12 +66,12 @@
       "md5": "6d59f8fa6cdd4244e2f403cd2ed68141"
     },
     "guncelleme-imzala.sh": {
-      "boyut": 6575,
-      "md5": "ec55fb36d16e3626c608a4c85f8fd46c"
+      "boyut": 7701,
+      "md5": "1bd652fa554b5260b5ebd262e9a4d9b5"
     },
     "guncelleme-yayinla.sh": {
-      "boyut": 6460,
-      "md5": "146f44d3ceb5b4cafa7590c1e60c28bb"
+      "boyut": 7908,
+      "md5": "63396ebb976edda2c7b4709bacbb424b"
     },
     "guncelleme/blake2b.js": {
       "boyut": 97,
@@ -174,8 +174,8 @@
       "md5": "3e3950e024a0ee0724fdf37b798fe6da"
     },
     "testler/hepsi.sh": {
-      "boyut": 9274,
-      "md5": "513b25b95ff6babc7333e172966361cf"
+      "boyut": 9318,
+      "md5": "507b1b540885f56cb892966282b7d8e9"
     },
     "testler/menu-test.js": {
       "boyut": 7062,

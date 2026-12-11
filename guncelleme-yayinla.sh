@@ -32,6 +32,7 @@ hata()  { printf '\033[31m[HATA]\033[0m %s\n' "$*" >&2; }
 SURUM=""
 ELECTRON=""
 TABAN="${ARENA_YAYIN_TABANI:-}"
+AYNA_ACIK=0
 DEPO=""
 VAR_OLAN=""
 CIKTI="${CIKTI:-guncelleme-yayin}"
@@ -48,11 +49,22 @@ while [ $# -gt 0 ]; do
         --var-olan) VAR_OLAN="$2"; DERLE=0; shift 2 ;;
         --cikti)    CIKTI="$2"; shift 2 ;;
         --derleme-yok) DERLE=0; shift ;;
+        --ayna) AYNA_ACIK=1; shift ;;
         -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         -*) hata "bilinmeyen seçenek: $1"; exit 1 ;;
         *)  [ -z "$SURUM" ] || { hata "fazla argüman: $1"; exit 1; }; SURUM="$1"; shift ;;
     esac
 done
+
+# --ayna: Drive aynası manifesti (paket_id / paket_imza_id alanlarıyla).
+# İki aşama: önce paketi --ayna OLMADAN imzalayıp Drive'a yükleyin, kimlikleri
+# alın; sonra --ayna ile manifesti üretip (varsa aynı dosyaları güncelleyerek)
+# yükleyin. Kimlikler verilmeden --ayna sessizce yarım manifest ÜRETMEZ.
+if [ "$AYNA_ACIK" -eq 1 ]; then
+    [ -z "$TABAN" ] || { hata "--ayna --taban ile birlikte kullanılamaz (ayna delta kullanmaz)"; exit 1; }
+    [ -n "${PAKET_ID:-}" ] && [ -n "${PAKET_IMZA_ID:-}" ] || {
+        hata "--ayna için PAKET_ID ve PAKET_IMZA_ID gerekli (önce paketi Drive'a yükleyip kimlikleri alın)"; exit 1; }
+fi
 
 [ -n "$SURUM" ]    || { hata "sürüm gerekli: ./guncelleme-yayinla.sh 3.107.0 --electron 45.4.1 --depo"; exit 1; }
 [ -n "$ELECTRON" ] || { hata "--electron gerekli (paket içi Electron sürümü)"; exit 1; }
@@ -105,6 +117,7 @@ ZSYNC_URL=""
 
 bilgi "imzalanıyor → $CIKTI"
 ZSYNC_URL="$ZSYNC_URL" ELECTRON_SURUM="$ELECTRON" \
+    PAKET_ID="${PAKET_ID:-}" PAKET_IMZA_ID="${PAKET_IMZA_ID:-}" \
     ./guncelleme-imzala.sh "$PAKET" "$SURUM" "$CIKTI"
 
 GEREKLI="$PAKET_ADI $PAKET_ADI.minisig $PAKET_ADI.sha256 guncelleme.json guncelleme.json.minisig"
@@ -137,6 +150,21 @@ $([ -n "$TABAN" ] && echo "zsync içindeki adres: $ZSYNC_URL
 İstemci akışı: imzalı manifest → sha256 → paket → doğrulama → çıkışta atomik
 değiştirme → yeniden başlatınca yeni sürüm/Electron devrede.
 YUKLE
+
+# --ayna kipinde YUKLE.txt'ye Drive adımları eklenir (yükleme elle yapılır;
+# kimlikler manifestin içinde söylenir, bake sonraki derlemede).
+if [ "$AYNA_ACIK" -eq 1 ]; then
+    cat >> "$CIKTI/YUKLE.txt" <<'AYNAYUKLE'
+
+DRIVE AYNASI (bu manifest ayna biçiminde üretildi):
+  1) AppImage + .minisig dosyalarını Drive'a yükleyin (kimlikler manifestte:
+     paket_id / paket_imza_id).
+  2) guncelleme.json + guncelleme.json.minisig dosyalarını Drive'da AYNI
+     dosyaları güncelleyerek yükleyin (kimlikler sabit kalır).
+  3) Sonraki derlemede kimlikleri gömün:
+       AYNA_MANIFEST_ID=<manifest-id> AYNA_MANIFEST_IMZA_ID=<imza-id> ./arena-ai-appimage.sh
+AYNAYUKLE
+fi
 
 if [ -n "$DEPO" ]; then
     mkdir -p "$DEPO"

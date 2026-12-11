@@ -123,14 +123,30 @@ bilgi "paket imzalanıyor…"
 imzala_dosya "$CIKTI/$PAKET_ADI" "surum:$SURUM"
 
 MANIFEST="$CIKTI/guncelleme.json"
+# AYNA (Drive) — paket kimlikleri İMZALI manifestin içinde söylenir; ayna
+# bunları ŞART koşar (yoksa "imzalı manifestte paket_id / paket_imza_id yok"
+# hatası). Eskiden bu alanlar hiçbir araçla üretilemiyordu; ayna manifesti
+# elle JSON düzenleyip imzalamak gerekiyordu. Artık:
+#   PAKET_ID=... PAKET_IMZA_ID=... ./guncelleme-imzala.sh ...
+# İkisi birlikte verilir, Drive kimlik alfabesi [A-Za-z0-9_-] denetlenir.
+# İkisi de verilmezse manifest eskisi gibi (yerel depo biçimi) üretilir.
+AYNA_ALAN=""
+if [ -n "${PAKET_ID:-}" ] || [ -n "${PAKET_IMZA_ID:-}" ]; then
+    if [ -z "${PAKET_ID:-}" ] || [ -z "${PAKET_IMZA_ID:-}" ]; then
+        hata "PAKET_ID ve PAKET_IMZA_ID birlikte verilmeli (ayna ikisini de ister)"; exit 1
+    fi
+    case "$PAKET_ID" in *[!A-Za-z0-9_-]*) hata "PAKET_ID geçersiz karakter içeriyor: $PAKET_ID"; exit 1;; esac
+    case "$PAKET_IMZA_ID" in *[!A-Za-z0-9_-]*) hata "PAKET_IMZA_ID geçersiz karakter içeriyor: $PAKET_IMZA_ID"; exit 1;; esac
+    AYNA_ALAN=$(printf ',\n  "paket_id": "%s",\n  "paket_imza_id": "%s"' "$PAKET_ID" "$PAKET_IMZA_ID")
+fi
 # ELECTRON_SURUM verilirse manifest hangi Electron ile derlendiğini de söyler:
 # istemci "sürüm aynı, Electron farklı" durumunu ayırt edebilsin.
 if [ -n "${ELECTRON_SURUM:-}" ]; then
-    printf '{\n  "surum": "%s",\n  "dosya": "%s",\n  "sha256": "%s",\n  "electron": "%s"\n}\n' \
-        "$SURUM" "$PAKET_ADI" "$SHA256" "$ELECTRON_SURUM" > "$MANIFEST"
+    printf '{\n  "surum": "%s",\n  "dosya": "%s",\n  "sha256": "%s",\n  "electron": "%s"%s\n}\n' \
+        "$SURUM" "$PAKET_ADI" "$SHA256" "$ELECTRON_SURUM" "$AYNA_ALAN" > "$MANIFEST"
 else
-    printf '{\n  "surum": "%s",\n  "dosya": "%s",\n  "sha256": "%s"\n}\n' \
-        "$SURUM" "$PAKET_ADI" "$SHA256" > "$MANIFEST"
+    printf '{\n  "surum": "%s",\n  "dosya": "%s",\n  "sha256": "%s"%s\n}\n' \
+        "$SURUM" "$PAKET_ADI" "$SHA256" "$AYNA_ALAN" > "$MANIFEST"
 fi
 
 # 3) manifesti de imzala (manifest ile oynanamaz)

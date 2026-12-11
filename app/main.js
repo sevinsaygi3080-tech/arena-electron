@@ -135,7 +135,9 @@ function eski_cerez_kopyalarini_supur() {
     for (const g of girdiler) {
       // Firefox: <kok>/<profil>/cookies.sqlite.arena-kopya
       // Chromium: <kok>/<profil>/Cookies.arena-kopya
-      for (const ad of ['cookies.sqlite.arena-kopya', 'Cookies.arena-kopya']) {
+      for (const ad of ['cookies.sqlite.arena-kopya', 'cookies.sqlite.arena-kopya-wal',
+        'cookies.sqlite.arena-kopya-shm', 'Cookies.arena-kopya', 'Cookies.arena-kopya-wal',
+        'Cookies.arena-kopya-shm']) {
         const hedef = path.join(kok, g, ad);
         try {
           if (fs.existsSync(hedef)) {
@@ -3101,6 +3103,18 @@ function tarayici_cerezlerini_oku() {
           okunacak = db + '.arena-kopya'; gecici = okunacak;
           // v3.50 — SIGKILL `finally` çalıştırmaz; adı kaydet ki temizlenebilsin.
           try { GECICI_CEREZ_KOPYALARI.add(okunacak); } catch { }
+          // v3.123 — WAL/SHM de kopyalanır: ÖLÇÜLDÜ (aktif Firefox profilinde
+          // TÜM çerezler yalnız -wal dosyasında; ana dosya 0 satır dönüyordu).
+          // Yalnız ana dosyayı kopyalamak aktarımı sessizce boş döndürüyordu —
+          // "bazen çerez aktarımı çalışmıyor" sürtünmesinin kökü buydu.
+          for (const ek of ['-wal', '-shm']) {
+            try {
+              if (fsx.existsSync(db + ek)) {
+                require('node:child_process').execFileSync('cp', ['-f', db + ek, okunacak + ek]);
+                try { GECICI_CEREZ_KOPYALARI.add(okunacak + ek); } catch { }
+              }
+            } catch { }
+          }
         } catch { }
         try {
           const { DatabaseSync } = require('node:sqlite');
@@ -3115,8 +3129,10 @@ function tarayici_cerezlerini_oku() {
         } catch (e) { gl('Firefox çerez okuma hatası: ' + ((e && e.message) || e)); }
         finally {
           if (gecici) {
-            try { fsx.unlinkSync(gecici); } catch { }
-            try { GECICI_CEREZ_KOPYALARI.delete(gecici); } catch { }
+            for (const ek of ['', '-wal', '-shm']) {
+              try { fsx.unlinkSync(gecici + ek); } catch { }
+              try { GECICI_CEREZ_KOPYALARI.delete(gecici + ek); } catch { }
+            }
           }
         }
       }

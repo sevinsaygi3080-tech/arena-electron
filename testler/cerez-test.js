@@ -266,6 +266,49 @@ function istek(secenek, govde) {
   }
   kk('anahtar sabit zamanlı denetleniyor', /anahtar_gecerli_mi\(g\.anahtar/.test(k));
 
+  // =============================================================================
+  // 5) Firefox WAL kopyası — yalnız ana dosya kopyalanırsa çerezler görünmez
+  // ÖLÇÜLDÜ (v3.123 öncesi, gerçek profil): tüm çerezler yalnız -wal'da,
+  // ana dosya 0 satır. Düzeltme: kopyaya -wal/-shm de girer, artığı kalmaz.
+  // =============================================================================
+  console.log('  --- 5) Firefox WAL kopyası ---');
+  {
+    let sqliteVar = true;
+    try { require('node:sqlite'); } catch { sqliteVar = false; }
+    if (!sqliteVar) {
+      console.log('    ATLANDI: node:sqlite bu node surumunde yok (CI node22 de kosulur)');
+    } else {
+      const os = require('node:os');
+      const { DatabaseSync } = require('node:sqlite');
+      const ev = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-cerez-ev-'));
+      const profil = path.join(ev, '.mozilla', 'firefox', 'profil.default');
+      fs.mkdirSync(profil, { recursive: true });
+      const dbYol = path.join(profil, 'cookies.sqlite');
+      const d = new DatabaseSync(dbYol);
+      d.exec('PRAGMA journal_mode=WAL; CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER);');
+      const satirEk = d.prepare('INSERT INTO moz_cookies VALUES (?,?,?,?,?,?)');
+      satirEk.run('.arena.ai', 'o1', 'deger1', 1893456000, 1, 1);
+      satirEk.run('foo.clerk.accounts.dev', 'o2', 'deger2', 1893456000, 1, 1);
+      satirEk.run('ornek.com', 'o3', 'deger3', 1893456000, 0, 0);
+      const fnSrc = al('tarayici_cerezlerini_oku');
+      // kaynak: CEREZ_ALANLARI sabiti + cerez_alani_uygun_mu (bolum 1 de tanimli)
+      const fn = new Function('gl', 'GECICI_CEREZ_KOPYALARI', 'require',
+        kaynak + '\n' + fnSrc + '\nreturn tarayici_cerezlerini_oku;')(() => { }, new Set(), require);
+      const eskiHOME = process.env.HOME;
+      process.env.HOME = ev;
+      let bulunan = [];
+      try { bulunan = fn(); } finally { process.env.HOME = eskiHOME; }
+      const adlar = bulunan.map((b) => b.name).sort().join(',');
+      kk('WAL daki arena cerezi bulundu', adlar.includes('o1'), '(' + adlar + ')');
+      kk('WAL daki clerk cerezi bulundu', adlar.includes('o2'), '(' + adlar + ')');
+      kk('alakasiz host alinmadi', !adlar.includes('o3'), '(' + adlar + ')');
+      const artik = fs.readdirSync(profil).filter((f) => f.includes('arena-kopya'));
+      kk('kopya artigi kalmadi (wal dahil)', artik.length === 0, '(' + artik.join(',') + ')');
+      d.close();
+      fs.rmSync(ev, { recursive: true, force: true });
+    }
+  }
+
   console.log('');
   console.log(hata === 0 ? 'SONUÇ: ÇEREZ AKTARMA GÜVENLİ (' + (toplam - hata) + '/' + toplam + ')'
     : 'SONUÇ: ' + hata + ' AÇIK (' + (toplam - hata) + '/' + toplam + ')');

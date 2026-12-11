@@ -1,5 +1,22 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.123.0] — 2026-12-11
+### Çerez aktarımı Firefox WAL'ını da okur (sessiz boş aktarım giderildi)
+
+Ölçülen sürtünme: Firefox çerez veritabanı kilitliyse uygulama yalnız
+`cookies.sqlite` dosyasını kopyalıyordu. Aktif profilde güncel çerezler
+**`-wal` dosyasında** birikir — canlı ölçüm: bir profilde ana dosya **0 satır**,
+ana+wal kopyası **8 satır** dönüyordu. Yani tarayıcı açıkken yapılan aktarım
+sessizce boş (ya da bayat) sonuç veriyordu.
+
+Artık kopyaya `-wal` ve `-shm` de girer; SIGKILL artıkları için açılış
+süpürmesi bu varyantları da temizler, kopyalar `finally`'de üçüyle birlikte
+silinir.
+
+Ölçüm: `cerez-test` WAL bölümüyle genişletildi (sahte WAL'lu profil: arena +
+clerk bulundu, alakasız host alınmadı, kopya artığı kalmadı) — Electron
+node'uyla **63/63** (sistem node20'de sqlite yoksa bölüm ATLANDI, CI node22'de koşar).
+
 ## [3.122.0] — 2026-12-11
 ### Disk politikası zip'leri de kapsar; Drive aynası manifesti üretilebilir; tag'den otomatik release
 

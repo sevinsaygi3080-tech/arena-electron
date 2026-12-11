@@ -933,6 +933,23 @@ function electron_eski_surumleri_temizle() {
         gl('güncelleme: eski Electron sürümü silindi (' + ad + ')');
       } catch (e) { gl('güncelleme: eski sürüm silinemedi (' + ad + '): ' + ((e && e.message) || e)); }
     }
+    // v3.122 — ZIP'ler de aynı kurala: ÖLÇÜLDÜ (vault: 4 x 119 MB birikmiş,
+    // politika yalnız kurulu kopyaları siliyordu, indirilen zip'ler kalıcıydı).
+    // KULLAN + bir önceki sürümün zip'i tutulur (geri dönüşte yeniden indirme
+    // gerekmez); daha eskiler aynı 7-gün kuralıyla silinir.
+    try {
+      for (const ad of fs.readdirSync(guncelleme_klasoru())) {
+        const m = /^electron-v(.+)-linux-x64\.zip$/.exec(ad);
+        if (!m || !/^[0-9]/.test(m[1]) || korunan.has(m[1])) continue;
+        const yol = path.join(guncelleme_klasoru(), ad);
+        try {
+          const yas = simdi - fs.statSync(yol).mtimeMs;
+          if (yas < DISK_POLITIKASI.eskiSurumKorumaMs) continue;
+          fs.rmSync(yol, { force: true });
+          gl('güncelleme: eski Electron zipi silindi (' + ad + ')');
+        } catch (e) { gl('güncelleme: eski zip silinemedi (' + ad + '): ' + ((e && e.message) || e)); }
+      }
+    } catch (e) { gl('güncelleme: zip temizliği: ' + ((e && e.message) || e)); }
   } catch (e) { gl('güncelleme: sürüm temizliği: ' + ((e && e.message) || e)); }
 }
 

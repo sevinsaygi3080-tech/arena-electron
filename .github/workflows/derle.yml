@@ -31,11 +31,56 @@ jobs:
     # Yalnız etiketli sürümlerde: Docker imajı + AppImage.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    # Release adımı tag'i ve asset'leri yazar (yalnız bu iş için).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: AppImage derle
+        env:
+          # Drive ayna kimlikleri repo vars'tan (yoksa boş → ayna kapalı;
+          # tanımlanınca derlemeye gömülür). Kimlikler gizli değildir (indirme
+          # kimlikleri); o yüzden vars, secrets değil.
+          AYNA_MANIFEST_ID: ${{ vars.AYNA_MANIFEST_ID }}
+          AYNA_MANIFEST_IMZA_ID: ${{ vars.AYNA_MANIFEST_IMZA_ID }}
         run: ./arena-ai-appimage.sh
       - uses: actions/upload-artifact@v4
         with:
           name: ArenaAI-AppImage
           path: output/ArenaAI-x86_64.AppImage
+      # Elle yapılan release zinciri (artifact indir → release aç → assetleri
+      # yükle → digest doğrula) artık burada: idempotent (release varsa
+      # --clobber ile günceller), yarım release görünmesin diye önce DRAFT.
+      - name: GitHub release (tag'den otomatik)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          SURUM="${TAG#v}"
+          sha256sum output/ArenaAI-x86_64.AppImage > SHA256SUMS.txt
+          python3 - "$SURUM" <<'PY' > release-notu.md
+          import sys
+          surum = sys.argv[1]
+          metin = open('CHANGELOG.md', encoding='utf-8').read()
+          baslik = '## [' + surum + ']'
+          bas = metin.find(baslik)
+          if bas < 0:
+              sys.exit('CHANGELOG da bolum yok: ' + baslik)
+          son = metin.find('\n## [', bas + 1)
+          sys.stdout.write(metin[bas:son if son > 0 else None].rstrip() + '\n')
+          PY
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" output/ArenaAI-x86_64.AppImage SHA256SUMS.txt --clobber
+            gh release edit "$TAG" --draft=false --title "Arena AI Electron AppImage $TAG" --notes-file release-notu.md
+          else
+            gh release create "$TAG" --title "Arena AI Electron AppImage $TAG" --notes-file release-notu.md --draft --target "$GITHUB_SHA"
+            gh release upload "$TAG" output/ArenaAI-x86_64.AppImage SHA256SUMS.txt
+            gh release edit "$TAG" --draft=false
+          fi
+          YEREL=$(sha256sum output/ArenaAI-x86_64.AppImage | cut -d' ' -f1)
+          UZAK=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.assets[] | select(.name=="ArenaAI-x86_64.AppImage") | .digest')
+          case "$UZAK" in
+            "sha256:$YEREL") echo "digest dogrulandi: $YEREL" ;;
+            *) echo "DIGEST UYUSMAZLIKU: yerel=$YEREL uzak=$UZAK"; exit 1 ;;
+          esac

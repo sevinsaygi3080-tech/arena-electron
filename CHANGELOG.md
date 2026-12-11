@@ -1,5 +1,28 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.122.0] — 2026-12-11
+### Disk politikası zip'leri de kapsar; Drive aynası manifesti üretilebilir; tag'den otomatik release
+
+Ölçülen boşluklar:
+- **Electron zip'leri hiç silinmiyordu** (vault ölçümü: 4 x 119 MB). Disk
+  politikası yalnız kurulu kopyaları (electron/<sürüm>/) siliyordu; indirilen
+  `electron-v*.zip` dosyaları kalıcı birikti. Artık zip'ler de aynı kurala
+  girer: KULLAN sürümü + bir önceki (geri dönüş yedeği) tutulur, daha eskiler
+  7-gün kuralıyla silinir.
+- **Drive aynası manifesti üretilemiyordu**: ayna `paket_id`/`paket_imza_id`
+  şart koşuyordu ama hiçbir araç yazmıyordu (elle JSON + imza gerekiyordu);
+  ayna bayat kaldı. Artık `PAKET_ID`/`PAKET_IMZA_ID` ile imzalama üretiyor;
+  yarım/geçersiz kimlik reddediliyor. `guncelleme-yayinla.sh --ayna` Drive
+  adımlarını yazar.
+- Yerel depo **3.111.0 manifestinde takılıydı**; 3.121.0'a tazelenip
+  uygulamanın kendi doğrulayıcısıyla sınandı.
+- Release elle adımlarla (artifact indir → release aç → asset yükle → digest
+  doğrula) yapılıyordu; artık CI tag koşusu bunu otomatik yapıyor
+  (idempotent, digest denetimiyle). AYNA kimlikleri repo `vars` ile
+  derlemeye gömülebilir (verilmezse ayna kapalı — mevcut davranış).
+
+Ölçüm: `ayna-paket-test` 10/10 · `disk-politika-test` zip kurallarıyla genişletildi · imzalı yerel paketle uçtan uca (bildirim → HEMEN devir → geometri → döngü koruması).
+
 ## [3.121.0] — 2026-12-10/11
 ### Çalışırken "Güncelleme var" uyarısı; tıklayınca sessiz güncelleme + pencere yeniden açılır
 

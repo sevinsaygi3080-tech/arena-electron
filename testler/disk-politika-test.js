@@ -259,6 +259,21 @@ console.log('6) Kullanıcı yüzeyi (menü eylemleri)');
   }
   fs.writeFileSync(path.join(kok, 'KULLAN'), '45.2.0\n');
 
+  // v3.122 — zip'ler de aynı kurala (ÖLÇÜLDÜ: vault'ta 4 x 119 MB zip birikmişti,
+  // politika yalnız kurulu kopyaları siliyordu). KULLAN + bir önceki korunur;
+  // daha eskiler ve kurulu kopyası olmayan eski zip silinir; taze zip korunur.
+  const zip = (surum, eski) => {
+    const p = path.join(GUNC, 'electron-v' + surum + '-linux-x64.zip');
+    fs.writeFileSync(p, Buffer.alloc(4096));
+    if (eski) fs.utimesSync(p, esk, esk);
+    return p;
+  };
+  const zip450 = zip('45.0.0', true);
+  const zip451 = zip('45.1.0', true);
+  const zip452 = zip('45.2.0', true);
+  const zip4599 = zip('45.9.9', true);
+  const zipTaze = zip('45.3.0', false);
+
   // Önbellek kotası testte küçültülür (512 MB'lık gerçek sınır ölçülemez).
   const onb = path.join(USER_DATA, 'Cache');
   fs.mkdirSync(onb, { recursive: true });
@@ -279,6 +294,11 @@ console.log('6) Kullanıcı yüzeyi (menü eylemleri)');
     t.kazanilan === Math.max(0, t.once - t.sonra) && t.kazanilan > 0,
     JSON.stringify(t));
   kontrol('temizlik hata listesi boş', t.hatalar.length === 0, t.hatalar.join(';'));
+  kontrol('temizlik eski Electron ZİPİNİ sildi (45.0.0)', !fs.existsSync(zip450));
+  kontrol('temizlik KULLAN zipini KORUDU (45.2.0)', fs.existsSync(zip452));
+  kontrol('temizlik yedek zipini KORUDU (45.1.0)', fs.existsSync(zip451));
+  kontrol('temizlik kurulu kopyasız eski zipi sildi (45.9.9)', !fs.existsSync(zip4599));
+  kontrol('temizlik taze zipi KORUDU (7 gün kuralı, 45.3.0)', fs.existsSync(zipTaze));
   // İşlevler kendi try/catch'lerinde sessizce düşmesin: günlükte hata izi olmasın.
   const glHata = gl3.filter((m) => /silinemedi|temizliği:|atlandı/i.test(m));
   kontrol('temizlik günlükte sessiz hata bırakmadı', glHata.length === 0, glHata.join(' | '));

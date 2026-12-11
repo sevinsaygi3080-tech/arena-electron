@@ -1,7 +1,7 @@
 {
   "name": "arena-ai",
   "productName": "Arena AI",
-  "version": "3.121.0",
+  "version": "3.122.0",
   "description": "arena.ai web uygulaması — sistem çekmecesi ve pano menüsüyle",
   "main": "main.js",
   "private": true

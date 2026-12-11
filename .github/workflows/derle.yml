@@ -46,6 +46,20 @@ jobs:
         run: ./arena-ai-appimage.sh
       - name: Fixture üret (eski Electron)
         run: bash testler/fixture-uret.sh
+      # devir-gercek kasıtlı AĞSIZ koşar ve kasada fixture'dan yeni gerçek zip
+      # ister (ölçüldü: runner kasası boş → 0/1). Kanal sürümünün zip'ini
+      # kasaya koyuyoruz; bütünlüğü test zincirinin KENDİ sha denetimi ölçer.
+      - name: Kasa electron zip'i hazırla
+        run: |
+          set -euo pipefail
+          . ./testler/e2e-yardimci.sh
+          SURUM="$(e2e_kanal_electron_surumu)"
+          [ -n "$SURUM" ] || { echo "kanal sürümü ölçülemedi"; exit 1; }
+          KASA="$(e2e_kasa_dizini)"
+          mkdir -p "$KASA"
+          curl -fL --retry 3 -o "$KASA/electron-v$SURUM-linux-x64.zip" \
+            "https://github.com/electron/electron/releases/download/v$SURUM/electron-v$SURUM-linux-x64.zip"
+          ls -la "$KASA"
       - name: E2E — devir + canlı güncelleme
         env:
           ARENA_E2E: "1"

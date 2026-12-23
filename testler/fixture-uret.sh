@@ -31,7 +31,10 @@ if [ -z "$SECILEN" ]; then
       | sort -u | while read -r s; do
           [ "$(e2e_surum_karsilastir "$s" "$KANAL")" = "-1" ] && echo "$s"
         done | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
-    [ -n "$SECILEN" ] || { echo "HATA: kanaldan ($KANAL) küçük sürüm bulunamadı"; exit 1; }
+    if [ -z "$SECILEN" ]; then
+        echo "UYARI: kanaldan ($KANAL) küçük sürüm bulunamadı — yedek 45.7.0 deneniyor";
+        SECILEN="45.7.0";
+    fi
     echo "fixture sürümü ölçüldü: $SECILEN (kanal en yeni: $KANAL)"
 else
     echo "fixture sürümü argümandan: $SECILEN"

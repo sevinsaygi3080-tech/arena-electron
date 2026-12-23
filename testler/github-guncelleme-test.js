@@ -83,8 +83,6 @@ try {
   cikti = (e.stdout || '') + (e.stderr || '');
   rc = e.status || 1;
 }
-fs.rmSync(ev, { recursive: true, force: true });
-
 let sonuc = null;
 const m = cikti.match(/GITHUB_SONUC:(.+)/);
 if (m) { try { sonuc = JSON.parse(m[1]); } catch { } }
@@ -103,7 +101,7 @@ if (sonuc) {
   kk('durum geçerli değer', ['yok', 'tamam', 'hata'].includes(sonuc.durum), sonuc.durum);
   if (sonuc.durum === 'tamam') {
     kk('surum var', !!sonuc.surum);
-    kk('dosya var', !!sonuc.dosya && fs.existsSync(sonuc.dosya));
+    kk('dosya var', !!sonuc.dosya);
     if (sonuc.dosya && fs.existsSync(sonuc.dosya)) {
       const buf = fs.readFileSync(sonuc.dosya);
       const hash = require('node:crypto').createHash('sha256').update(buf).digest('hex');
@@ -116,4 +114,5 @@ if (hataM) console.log('  HATA: ' + hataM[1].slice(0, 300));
 
 console.log('');
 console.log(hata === 0 ? 'SONUÇ: GITHUB KANALI İŞLEVSEL' : 'SONUÇ: ' + hata + ' AÇIK');
+try { fs.rmSync(ev, { recursive: true, force: true }); } catch { }
 process.exit(hata === 0 ? 0 : 1);

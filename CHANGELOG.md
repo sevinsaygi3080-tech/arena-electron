@@ -1,5 +1,8 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.131.0] — 2026-12-23
+### Rollback E2E dışında devre dışı (false positive önlendi)
+
 ## [3.130.0] — 2026-12-23
 ### Kod sadeleştirme tamamlandı (ayna kalıntıları kaldırıldı, on-kapı temiz)
 

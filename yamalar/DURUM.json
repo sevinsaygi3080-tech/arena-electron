@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-23T22:23:36.934Z",
+  "tarih": "2026-12-23T23:11:01.163Z",
   "yigin": [
     1,
     2,
@@ -50,16 +50,16 @@
       "md5": "e0a35ec7999b86bd70cfe2bfc90b1507"
     },
     "CHANGELOG.md": {
-      "boyut": 42089,
-      "md5": "aee3f2954f22991ca2dd52e8a9b63717"
+      "boyut": 42186,
+      "md5": "f18180543c23655f758bda502157930c"
     },
     "app/main.js": {
-      "boyut": 317403,
-      "md5": "8870a42ec7b48d303fc6cc12968bbc08"
+      "boyut": 317444,
+      "md5": "6e912f4fb70badbb5e7d2a960105ba22"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 432016,
-      "md5": "d1b0be7498b2f90806c5e974706889c9"
+      "boyut": 432057,
+      "md5": "d3691d96e30153466746063873d58c47"
     },
     "derle-kapisi.sh": {
       "boyut": 13543,

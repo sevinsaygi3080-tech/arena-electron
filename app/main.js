@@ -5377,7 +5377,7 @@ try {
   }, 20000).unref();
 
   // v3.126.1 — OTOMATIK ROLLBACK: ardışık başarısız açılışlarda .bak yedeğine dön.
-  try {
+  if (process.env.ARENA_E2E !== '1') { try {
     const sayac = boot_sayac_artir();
     gl('boot sayacı: ' + sayac + '/' + BOOT_ESIK);
     // Rollback yalnız GÜNCELLEME SONRASI başarısız açılışlarda (guncelleme-kuruldu
@@ -5401,6 +5401,7 @@ try {
       boot_sayac_sifirla();
     }
   } catch (e) { gl('boot sayacı hatası: ' + ((e && e.message) || e)); }
+  }
 
   // Pencere olusturma HIC sessiz kalmamali: bir adim hata verse bile
   // elde ne varsa gosterilir ve gunluge yazilir.

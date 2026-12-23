@@ -38,7 +38,7 @@ else
 fi
 
 GECICI="$(mktemp -d /tmp/arena-fixture-klon-XXXXXX)" || exit 1
-trap 'git worktree remove --force "$GECICI/klon" >/dev/null 2>&1; rm -rf "$GECICI"' EXIT
+trap 'git worktree remove --force "$GECICI/klon" >/dev/null 2>&1 || true; rm -rf "$GECICI"' EXIT
 git worktree add --detach "$GECICI/klon" HEAD >/dev/null 2>&1 || { echo "HATA: worktree açılamadı"; exit 1; }
 
 echo "fixture derleniyor (Electron $SECILEN, ayrı worktree)..."

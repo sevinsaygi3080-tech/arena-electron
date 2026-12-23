@@ -1,5 +1,12 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.126.0] — 2026-12-23
+### GitHub Release uygulama kanalı geri eklendi
+
+Drive aynası ve yerel klasör yetersiz kaldığında uygulama güncellemesi
+GitHub Release asset’inden (sha256 digest doğrulamalı) çekilir. Güncelleme
+denetleme işlevi yeniden işlevsel.
+
 ## [3.125.0] — 2026-12-23
 ### Yardım menüsü sadeleştirildi, sürüm bilgisi eklendi
 

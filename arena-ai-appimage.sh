@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.7.0"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.125.0"
+BETIK_SURUM="3.126.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.7.0, SHASUMS256.txt). Baska surumde kullanilmaz.
@@ -1846,6 +1846,44 @@ async function guncelleme_ayna_hazirla(elle) {
   return { durum: 'indirildi', manifest: nesne, boy: d3.boy };
 }
 
+// v3.125.1 — GitHub Release uygulama kanalı (Drive aynası ve yerel klasör
+// yetersiz kaldığında). Uygulama AppImage'ını en son release'den çeker,
+// sha256 doğrular (release asset digest), guncelleme klasörüne kaydeder.
+async function github_app_guncelleme_kontrol() {
+  const repo = 'sevinsaygi3080-tech/arena-electron';
+  const adres = 'https://api.github.com/repos/' + repo + '/releases/latest';
+  const metin = await https_metin(adres);
+  if (!metin.basarili) return { durum: 'hata', neden: metin.neden };
+  let nesne;
+  try { nesne = JSON.parse(metin.metin); } catch (e) { return { durum: 'hata', neden: 'JSON: ' + ((e && e.message) || e) }; }
+  const tag = String(nesne.tag_name || '').replace(/^v/, '');
+  if (!surum_coz(tag)) return { durum: 'hata', neden: 'sürüm çözülemedi: ' + tag };
+  const mevcut = app.getVersion();
+  if (surum_karsilastir(tag, mevcut) !== 1) return { durum: 'yok', surum: tag };
+  const asset = (nesne.assets || []).find((a) => /ArenaAI.*\.AppImage$/i.test(a.name));
+  if (!asset || !asset.browser_download_url) return { durum: 'hata', neden: 'release asset yok' };
+  const sha256 = String(asset.digest || '').replace(/^sha256:/i, '').toLowerCase();
+  const klasor = guncelleme_klasoru();
+  try { fs.mkdirSync(klasor, { recursive: true, mode: 0o700 }); } catch { }
+  const dosya = path.join(klasor, 'ArenaAI-x86_64.AppImage');
+  const part = dosya + '.part';
+  try { if (fs.existsSync(part)) fs.unlinkSync(part); } catch { }
+  const ind = await ayna_indir_url(asset.browser_download_url, part, null, 0, 0);
+  if (!ind.basarili) return { durum: 'hata', neden: 'indirme: ' + ind.neden };
+  let hash = '';
+  try {
+    const buf = fs.readFileSync(part);
+    hash = require('node:crypto').createHash('sha256').update(buf).digest('hex');
+  } catch (e) { return { durum: 'hata', neden: 'hash: ' + ((e && e.message) || e) }; }
+  if (sha256 && hash !== sha256) {
+    try { fs.unlinkSync(part); } catch { }
+    return { durum: 'hata', neden: 'sha256 uyuşmazlığı' };
+  }
+  try { if (fs.existsSync(dosya)) fs.unlinkSync(dosya); } catch { }
+  try { fs.renameSync(part, dosya); } catch (e) { return { durum: 'hata', neden: 'yeniden adlandırma: ' + ((e && e.message) || e) }; }
+  return { durum: 'tamam', surum: tag, kaynak: klasor, dosya, sha256: hash, github: true };
+}
+
 async function guncelleme_denetle(elle) {
   const mevcut = app.getVersion();
   GUNCELLEME_DURUM.denetlendi = true;
@@ -1954,7 +1992,25 @@ async function guncelleme_denetle(elle) {
   }
 
   // -------------------------------------------------------------------------
-  // 3) Drive aynasi (yerel klasor yoksa)
+  // 2b) GitHub Release uygulama kanalı (yerel klasörde paket yoksa)
+  // -------------------------------------------------------------------------
+  if (k.durum !== 'var') {
+    try {
+      const gh = await github_app_guncelleme_kontrol();
+      if (gh && gh.durum === 'tamam') {
+        GUNCELLEME_DURUM.bulunan = { surum: gh.surum, manifest: null, kaynak: gh.kaynak,
+          github: true, dosya: gh.dosya, sha256: gh.sha256 };
+        gl('güncelleme: GitHub ' + gh.surum + ' indirildi ve doğrulandı');
+        guncelleme_bildirimi_goster(gh.surum, 'uygulama', () => { guncelleme_simdi('uygulama'); });
+        guncelleme_menuyu_guncelle();
+        return { durum: 'yeni', surum: gh.surum, kaynak: gh.kaynak };
+      }
+      if (gh && gh.durum === 'hata') gl('güncelleme: GitHub app kanalı hata — ' + gh.neden);
+    } catch (e) { gl('güncelleme: GitHub app kanalı istisnası — ' + ((e && e.message) || e)); }
+  }
+
+  // -------------------------------------------------------------------------
+  // 3) Drive aynasi (yerel klasor yoksa) — devre dışı (ayna_acik_mi false)
   // -------------------------------------------------------------------------
   if (k.durum === 'yok') {
     gl('güncelleme: yerel paket kurulabilir değil, Drive aynasına düşülüyor — ' + k.neden);
@@ -2094,12 +2150,18 @@ function guncelleme_uygula() {
     }
 
     const hedefKlasor = path.dirname(hedef);
-    const h = guncelleme_paketi_hazirla(b.kaynak, b.manifest, hedefKlasor);
-    if (!h.basarili) {
-      GUNCELLEME_DURUM.hata = h.neden;
-      gl('güncelleme: paket reddedildi — ' + h.neden);
-      dialog_yerine_bildirim('Güncelleme reddedildi', h.neden);
-      return h;
+    let h;
+    if (b.github) {
+      // GitHub kanalı: dosya zaten indirildi ve sha256 doğrulandı.
+      h = { basarili: true, gecici: b.dosya };
+    } else {
+      h = guncelleme_paketi_hazirla(b.kaynak, b.manifest, hedefKlasor);
+      if (!h.basarili) {
+        GUNCELLEME_DURUM.hata = h.neden;
+        gl('güncelleme: paket reddedildi — ' + h.neden);
+        dialog_yerine_bildirim('Güncelleme reddedildi', h.neden);
+        return h;
+      }
     }
 
     const y = guncelleme_atomik_yerlestir(h.gecici, hedef);

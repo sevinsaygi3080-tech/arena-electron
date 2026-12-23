@@ -47,9 +47,12 @@ try {
 
 // --- 3) Yama imzası güncel ---
 try {
-  execFileSync('node', ['yamalar/uygula.js', '--dogrula'], { stdio: 'pipe' });
+  const c = execFileSync('node', ['yamalar/uygula.js', '--dogrula'], { encoding: 'utf8', stdio: ['pipe','pipe','pipe'] });
+  process.stdout.write(c);
   kontrol('yamalar/DURUM.json imzası DOĞRU', true);
-} catch {
+} catch (e) {
+  const out = (e.stdout || '') + (e.stderr || '');
+  process.stdout.write(out);
   kontrol('yamalar/DURUM.json imzası DOĞRU', false, 'node yamalar/uygula.js --imza');
 }
 

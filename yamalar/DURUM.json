@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-23T06:04:38.537Z",
+  "tarih": "2026-12-23T06:19:10.983Z",
   "yigin": [
     1,
     2,
@@ -38,8 +38,8 @@
       "md5": "cd1f415caf6ec276f00e0308bd4463f0"
     },
     ".github/workflows/derle.yml": {
-      "boyut": 5545,
-      "md5": "fa38aa6c1ff81d58bf0985a726ae3104"
+      "boyut": 5577,
+      "md5": "d59537c1f151c3d4ff0bf9395d7170df"
     },
     ".github/workflows/electron-surum.yml": {
       "boyut": 310,

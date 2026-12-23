@@ -136,9 +136,8 @@ kos_node guncelleme-bildirim testler/guncelleme-bildirim-test.js
 kos_node electron-devir testler/electron-devir-test.js
 
 # Gerçek devir testi Electron + derlenmiş AppImage ister (ağır, ~1 dk).
-# Yerel depo yayını (v3.107): uzak repo/minisign/zsyncmake OLMADAN paket üretimi
-kos yerel-yayin ./testler/yerel-yayin-test.sh
-kos ayna-paket ./testler/ayna-paket-test.sh
+# v3.124.0: Drive aynası ve yerel depo yayını kullanımdan kaldırıldı —
+# güncelleme kaynağı yalnız GitHub repo + Release. İlgili testler atlandı.
 kos anahtar-tatbikat ./testler/anahtar-tatbikat-test.sh
 
 # --- Yarım derleme teyidi (v3.111): AppImage yalnız output/work/ altında

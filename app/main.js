@@ -607,9 +607,9 @@ const { surum_coz, surum_karsilastir, manifest_dogrula, guncelleme_karari, minis
 // Derleme zamani: AYNA_MANIFEST_ID=... AYNA_MANIFEST_IMZA_ID=... ./arena-ai-appimage.sh
 const ARENA_AYNA_MANIFEST_ID = '__ARENA_AYNA_MANIFEST_ID__';
 const ARENA_AYNA_MANIFEST_IMZA_ID = '__ARENA_AYNA_MANIFEST_IMZA_ID__';
-const ARENA_AYNA_ACIK =
-  !!ARENA_AYNA_MANIFEST_ID && ARENA_AYNA_MANIFEST_ID.indexOf('__ARENA_') !== 0 &&
-  !!ARENA_AYNA_MANIFEST_IMZA_ID && ARENA_AYNA_MANIFEST_IMZA_ID.indexOf('__ARENA_') !== 0;
+// v3.124.0: Drive aynası kullanımdan kaldırıldı — güncelleme kaynağı yalnız
+// GitHub repo + Release. Ayna akışı her zaman kapalı.
+const ARENA_AYNA_ACIK = false;
 
 function ayna_acik_mi() {
   if (process.env.ARENA_AYNA_KAPALI === '1') return false;   // --sade / test icin

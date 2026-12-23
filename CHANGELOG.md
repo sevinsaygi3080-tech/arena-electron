@@ -1,5 +1,12 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.124.0] — 2026-12-11
+### Drive aynası ve yerel depo yayını kullanımdan kaldırıldı
+
+Güncelleme kaynağı artık yalnız GitHub repo + Release. Ayna (Drive) akışı
+`ARENA_AYNA_ACIK=false` ile kalıcı olarak kapatıldı; CI'da ayna env'i ve
+ayna/yerel-depo testleri kaldırıldı. Kod kalıntısı geri dönüş için bırakıldı.
+
 ## [3.123.0] — 2026-12-11
 ### Çerez aktarımı Firefox WAL'ını da okur (sessiz boş aktarım giderildi)
 

@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.7.0"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.123.0"
+BETIK_SURUM="3.124.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.7.0, SHASUMS256.txt). Baska surumde kullanilmaz.
@@ -912,9 +912,9 @@ const { surum_coz, surum_karsilastir, manifest_dogrula, guncelleme_karari, minis
 // Derleme zamani: AYNA_MANIFEST_ID=... AYNA_MANIFEST_IMZA_ID=... ./arena-ai-appimage.sh
 const ARENA_AYNA_MANIFEST_ID = '__ARENA_AYNA_MANIFEST_ID__';
 const ARENA_AYNA_MANIFEST_IMZA_ID = '__ARENA_AYNA_MANIFEST_IMZA_ID__';
-const ARENA_AYNA_ACIK =
-  !!ARENA_AYNA_MANIFEST_ID && ARENA_AYNA_MANIFEST_ID.indexOf('__ARENA_') !== 0 &&
-  !!ARENA_AYNA_MANIFEST_IMZA_ID && ARENA_AYNA_MANIFEST_IMZA_ID.indexOf('__ARENA_') !== 0;
+// v3.124.0: Drive aynası kullanımdan kaldırıldı — güncelleme kaynağı yalnız
+// GitHub repo + Release. Ayna akışı her zaman kapalı.
+const ARENA_AYNA_ACIK = false;
 
 function ayna_acik_mi() {
   if (process.env.ARENA_AYNA_KAPALI === '1') return false;   // --sade / test icin

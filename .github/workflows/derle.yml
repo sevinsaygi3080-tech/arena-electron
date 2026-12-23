@@ -82,12 +82,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: AppImage derle
-        env:
-          # Drive ayna kimlikleri repo vars'tan (yoksa boş → ayna kapalı;
-          # tanımlanınca derlemeye gömülür). Kimlikler gizli değildir (indirme
-          # kimlikleri); o yüzden vars, secrets değil.
-          AYNA_MANIFEST_ID: ${{ vars.AYNA_MANIFEST_ID }}
-          AYNA_MANIFEST_IMZA_ID: ${{ vars.AYNA_MANIFEST_IMZA_ID }}
         run: ./arena-ai-appimage.sh
       - uses: actions/upload-artifact@v4
         with:

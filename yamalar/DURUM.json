@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-11T14:46:33.346Z",
+  "tarih": "2026-12-23T05:44:20.472Z",
   "yigin": [
     1,
     2,
@@ -38,8 +38,8 @@
       "md5": "cd1f415caf6ec276f00e0308bd4463f0"
     },
     ".github/workflows/derle.yml": {
-      "boyut": 5902,
-      "md5": "9f9d54604c72b206b492a63b98e238b4"
+      "boyut": 5545,
+      "md5": "fa38aa6c1ff81d58bf0985a726ae3104"
     },
     ".github/workflows/electron-surum.yml": {
       "boyut": 310,
@@ -50,16 +50,16 @@
       "md5": "54887f4c6bf2b679218e98e7b1c3f4cf"
     },
     "CHANGELOG.md": {
-      "boyut": 40428,
-      "md5": "e39fab9697cf3875786cf4a04f872dee"
+      "boyut": 40776,
+      "md5": "66569af5aebcb24d2183ee4b621c55b9"
     },
     "app/main.js": {
-      "boyut": 325110,
-      "md5": "b1c5ab412016a8764ec11821c0627287"
+      "boyut": 325092,
+      "md5": "1aa90f0fa26b9ec7e21d4f7a4b35750d"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 439723,
-      "md5": "27f6b2c29aa365c915bb3ca91c9d301f"
+      "boyut": 439705,
+      "md5": "f086ad7a6276aca583f4cd5508582ca5"
     },
     "derle-kapisi.sh": {
       "boyut": 13543,
@@ -174,8 +174,8 @@
       "md5": "3e3950e024a0ee0724fdf37b798fe6da"
     },
     "testler/hepsi.sh": {
-      "boyut": 9374,
-      "md5": "b9d21b3a59ff6f0371dbaf085fb48917"
+      "boyut": 9361,
+      "md5": "c5eba627b658f083db6d01f8980e614a"
     },
     "testler/menu-test.js": {
       "boyut": 7062,

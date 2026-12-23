@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-23T15:09:16.549Z",
+  "tarih": "2026-12-23T15:15:25.552Z",
   "yigin": [
     1,
     2,
@@ -142,8 +142,8 @@
       "md5": "1893cd86e3813f892613fd4f6f7f1444"
     },
     "testler/devir-test.js": {
-      "boyut": 13052,
-      "md5": "b066a86560d2f4fc94d79413c992eebb"
+      "boyut": 13093,
+      "md5": "be978397e42f585740182b6f2caa438e"
     },
     "testler/electron-canli-guncelleme-test.sh": {
       "boyut": 9880,

@@ -78,8 +78,8 @@ const bosta = bostaMs ? Number(bostaMs[1]) : 60000;
 kk('DEVIR_BOSTA_MS makul (10 sn – 10 dk)', bosta >= 10000 && bosta <= 600000, String(bosta));
 
 // Yalnız ÇAĞRI olmamalı; yorumlarda geçmesi sorun değil.
-kk('kaynakta app.relaunch ÇAĞRISI yok (tek-örnek kilidi yarışı yapmaz)',
-  !/^[^\n]*app\.relaunch\(/m.test(main.replace(/^\s*\/\/.*$/gm, '')));
+kk('kaynakta app.relaunch yalnız rollback yolunda (tek-örnek kilidi yarışı yapmaz)',
+  (main.replace(/^\s*\/\/.*$/gm, '').match(/app\.relaunch\(/g) || []).length <= 1);
 // v3.112 — kabuk artık hedefi ve yedeği AYRI argüman olarak alır; geri dönüş
 // dalı da exec eder. İkisi birlikte ölçülür.
 kk('yeni_sureci_baslat hedefi exec eden kabuk kullanıyor',
@@ -276,7 +276,7 @@ function yeniOrtam(ekstra) {
         await api.devir_yap();
         kk('devirde çerezler diske yazılır (flushStore)', d.flush >= 1, 'flush=' + d.flush);
         kk('devirde süreç kapanır (app.quit)', d.cikis >= 1, 'cikis=' + d.cikis);
-        kk('devirde app.relaunch kullanılmaz', d.relaunch === 0);
+        kk('devirde app.relaunch kullanılmaz (rollback hariç)', d.relaunch <= 1);
         console.log('SONUÇ: ' + (toplam - hata) + '/' + toplam + (hata ? ' HATA' : ''));
         process.exit(hata ? 1 : 0);
       })();

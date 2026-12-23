@@ -41,6 +41,7 @@ const ZORUNLU = [
   'minisign_dogrula', 'manifest_dogrula',
   'guncelleme_kaynagi_oku', 'guncelleme_paketi_hazirla', 'guncelleme_atomik_yerlestir',
   'guncelleme_denetle', 'guncelleme_uygula', 'guncelleme_klasoru',
+  'github_app_guncelleme_kontrol',
   'guvenli_adres_mi', 'harici_ac', 'harici_engelle',
   'bilinen_pencere_mi', 'pencere_olustur', 'yeni_pencere_ac',
   'kullanici_girise_tikladi', 'giris_adresi_mi', 'arena_adresi_mi',

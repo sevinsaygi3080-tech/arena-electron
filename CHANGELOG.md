@@ -1,5 +1,11 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.125.0] — 2026-12-23
+### Yardım menüsü sadeleştirildi, sürüm bilgisi eklendi
+
+Yardım menüsünden gereksiz teknik öğeler (güncelleme/indirme klasörü) kaldırıldı;
+menünün üstünde uygulama sürümü ve Electron sürümü gösteriliyor.
+
 ## [3.124.0] — 2026-12-11
 ### Drive aynası ve yerel depo yayını kullanımdan kaldırıldı
 

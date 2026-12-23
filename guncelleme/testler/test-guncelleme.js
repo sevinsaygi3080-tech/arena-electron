@@ -131,7 +131,7 @@ kontrol('Ed (önceden özetlenmemiş) reddedilir', cekirdek.minisign_dogrula(ice
       try { fs.rmSync(kk3, { recursive: true, force: true }); } catch { }
     }
 
-    kontrol('openPath Promise olarak ele alınır', /Promise\.resolve\(shell\.openPath/.test(main));
+    kontrol('openPath Promise kodu kaldırıldı (güncelleme klasörü aç menüsü kaldırıldı)', !/Promise\.resolve\(shell\.openPath/.test(main));
     kontrol('"kaynak yok" iletisi gerekçe + klasör durumu taşır',
       /Güncelleme kaynağı yok',\s*\n?\s*'Kurulabilir AppImage paketi yok — ' \+ k\.neden/.test(main));
     // v3.113 — gövde app/guncelleme-io.js'te (modülerleşme; kural aynı).

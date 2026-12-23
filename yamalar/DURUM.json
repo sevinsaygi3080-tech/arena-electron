@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-23T06:19:10.983Z",
+  "tarih": "2026-12-23T09:37:29.044Z",
   "yigin": [
     1,
     2,
@@ -50,16 +50,16 @@
       "md5": "e0a35ec7999b86bd70cfe2bfc90b1507"
     },
     "CHANGELOG.md": {
-      "boyut": 40776,
-      "md5": "66569af5aebcb24d2183ee4b621c55b9"
+      "boyut": 41037,
+      "md5": "050a38ef0e2205084a41b8310d8218d3"
     },
     "app/main.js": {
-      "boyut": 325092,
-      "md5": "1aa90f0fa26b9ec7e21d4f7a4b35750d"
+      "boyut": 323790,
+      "md5": "9152b8bab869930fb48d0cea882cea47"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 439705,
-      "md5": "f086ad7a6276aca583f4cd5508582ca5"
+      "boyut": 438403,
+      "md5": "c09bf0b9dcf4cf21fed795b6bdf28e1f"
     },
     "derle-kapisi.sh": {
       "boyut": 13543,
@@ -98,8 +98,8 @@
       "md5": "ed406af2f7e04863ef6d54b4d4784092"
     },
     "guncelleme/testler/test-guncelleme.js": {
-      "boyut": 12713,
-      "md5": "cd03b6ab410b200f716b011e94b99fcf"
+      "boyut": 12764,
+      "md5": "4ee0aea519800727152c81647fc6c60f"
     },
     "scripts/electron-surum.js": {
       "boyut": 8176,
@@ -234,7 +234,7 @@
     "15": "0/5",
     "16": "0/5",
     "17": "0/4",
-    "18": "1/5",
+    "18": "0/5",
     "19": "0/4",
     "20": "0/2",
     "21": "0/3",

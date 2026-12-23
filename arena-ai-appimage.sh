@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.7.0"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.124.0"
+BETIK_SURUM="3.125.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.7.0, SHASUMS256.txt). Baska surumde kullanilmaz.
@@ -3104,6 +3104,9 @@ function uygulama_menusu() {
           click: () => { const w = hedef_pencere(); try { if (w) w.setFullScreen(!w.isFullScreen()); } catch { } } },
       ] },
     { label: 'Yardım', submenu: [
+        { label: 'Sürüm: ' + app.getVersion() + '  (Electron ' + process.versions.electron + ')',
+          enabled: false },
+        { type: 'separator' },
         // v3.115 — Google gömülü girişi ÜÇ kipte de reddediyor (ölçüldü) ve
         // "Continue with email" YOLU çalışıyor (ölçüldü). Kullanıcıyı ölü uca
         // sürüklemek yerine çalışan yolu buradan açıyoruz.
@@ -3139,32 +3142,6 @@ function uygulama_menusu() {
         });
       } },
         { type: 'separator' },
-        { label: 'Güncelleme klasörünü aç', click: () => {
-            const k = guncelleme_klasoru();
-            try {
-              fs.mkdirSync(k, { recursive: true, mode: 0o700 });
-              // v3.99 — ÖLÇÜLDÜ: openPath Promise döndürür. Eskiden dönüş değeri
-              // hata sanılıp günlüğe "[object Promise]" yazılıyordu; gerçek hata hiç görünmüyordu.
-              Promise.resolve(shell.openPath(k)).then((hata2) => {
-                if (hata2) gl('güncelleme klasörü açılamadı: ' + hata2);
-              }).catch((e) => gl('güncelleme klasörü açılamadı: ' + ((e && e.message) || e)));
-            } catch (e) { gl('güncelleme klasörü: ' + ((e && e.message) || e)); }
-          } },
-        { label: 'İndirme Klasörünü Değiştir…', click: () => {
-            const secim = dialog.showOpenDialogSync(null, {
-              properties: ['openDirectory', 'createDirectory'],
-              defaultPath: indirme_klasoru_ayari_oku() || indirmeDiziniBul(),
-              title: 'Varsayılan İndirme Klasörünü Seç'
-            });
-            if (!secim || secim.length === 0) return;
-            const secilen = secim[0];
-            if (indirme_klasoru_ayari_yaz(secilen)) {
-              gl('indirme klasörü ayarlandı: ' + secilen);
-              try {
-                dialog_yerine_bildirim('İndirme Klasörü Ayarlandı', secilen);
-              } catch { }
-            }
-          } },
         { type: 'separator' },
         { label: 'Destek bilgilerini kopyala', click: () => destek_bilgilerini_kopyala() },
         { label: 'Disk kullanımı', click: () => disk_kullanimini_goster() },

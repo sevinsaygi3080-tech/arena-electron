@@ -1,5 +1,11 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.127.0] — 2026-12-23
+### Otomatik rollback (boot counter)
+
+Ardışık 3 başarısız açılışta .bak yedeğine dönülür ve yeniden başlatılır;
+başarılı açılışta sayaç sıfırlanır. "Süreç çökerse nöbetçi çalışmaz" sınırını kapatır.
+
 ## [3.126.0] — 2026-12-23
 ### GitHub Release uygulama kanalı geri eklendi
 

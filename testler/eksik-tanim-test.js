@@ -49,6 +49,7 @@ const ZORUNLU = [
   'ayna_acik_mi', 'ayna_indir', 'ayna_manifest_id', 'ayna_manifest_imza_id',
   'guncelleme_ayna_hazirla',
   'eski_cerez_kopyalarini_supur', 'cikis',
+  'boot_sayac_oku', 'boot_sayac_yaz', 'boot_sayac_artir', 'boot_sayac_sifirla', 'rollback_yedegi_bul',
   // disk kotası/retention (v3.113)
   'diski_tart', 'onbellek_klasorleri', 'disk_kullanim_raporu', 'onbellek_kotasini_uygula',
   'disk_kullanimini_goster', 'disk_temizligi_calistir', 'disk_temizle_ve_bildir',

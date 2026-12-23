@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.7.0"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.126.0"
+BETIK_SURUM="3.127.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.7.0, SHASUMS256.txt). Baska surumde kullanilmaz.
@@ -810,6 +810,36 @@ function guncelleme_klasoru() {
   if (process.env.ARENA_GUNCELLEME_KLASORU) return process.env.ARENA_GUNCELLEME_KLASORU;
   const veri = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
   return path.join(veri, 'arena-ai', 'guncelleme');
+}
+
+// ---------------------------------------------------------------------------
+// v3.126.1 — OTOMATIK ROLLBACK (boot counter)
+// Açılış sayacı: başarılı açılışta sıfırlanır; ardışık N başarısız açılışta
+// güncelleme sonrası oluşan .bak yedeğine geri dönülür ve yeniden başlatılır.
+// ---------------------------------------------------------------------------
+const BOOT_ESIK = 3;
+function boot_sayac_dosyasi() {
+  const veri = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+  return path.join(veri, 'arena-ai', 'boot-sayac.json');
+}
+function boot_sayac_oku() {
+  try {
+    const b = JSON.parse(fs.readFileSync(boot_sayac_dosyasi(), 'utf8'));
+    return (b && typeof b.sayac === 'number') ? b.sayac : 0;
+  } catch { return 0; }
+}
+function boot_sayac_yaz(n) {
+  try {
+    fs.mkdirSync(path.dirname(boot_sayac_dosyasi()), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(boot_sayac_dosyasi(), JSON.stringify({ sayac: n, tarih: new Date().toISOString() }));
+  } catch { }
+}
+function boot_sayac_artir() { const n = boot_sayac_oku() + 1; boot_sayac_yaz(n); return n; }
+function boot_sayac_sifirla() { boot_sayac_yaz(0); }
+function rollback_yedegi_bul() {
+  // AppImage yedeği: process.execPath + '.bak'
+  const yedek = process.execPath + '.bak';
+  return fs.existsSync(yedek) ? yedek : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -5904,6 +5934,26 @@ try {
     try { onbellek_kotasini_uygula(); } catch { }
   }, 20000).unref();
 
+  // v3.126.1 — OTOMATIK ROLLBACK: ardışık başarısız açılışlarda .bak yedeğine dön.
+  try {
+    const sayac = boot_sayac_artir();
+    gl('boot sayacı: ' + sayac + '/' + BOOT_ESIK);
+    if (sayac >= BOOT_ESIK) {
+      const yedek = rollback_yedegi_bul();
+      if (yedek) {
+        gl('KURTARMA: ' + (sayac) + ' başarısız açılış — yedeğe dönülüyor: ' + yedek);
+        try { fs.renameSync(yedek, process.execPath); } catch (e) { gl('rollback rename hatası: ' + ((e && e.message) || e)); }
+        boot_sayac_sifirla();
+        try { app.relaunch(); } catch { }
+        app.exit(0);
+        return;
+      } else {
+        gl('KURTARMA: yedek yok — normal açılışa devam');
+        boot_sayac_sifirla();
+      }
+    }
+  } catch (e) { gl('boot sayacı hatası: ' + ((e && e.message) || e)); }
+
   // Pencere olusturma HIC sessiz kalmamali: bir adim hata verse bile
   // elde ne varsa gosterilir ve gunluge yazilir.
   try {
@@ -5927,6 +5977,9 @@ try {
   } catch (e) {
     gl('çekmece oluşturma hatası: ' + ((e && e.message) || e));
   }
+
+  // v3.126.1 — başarılı açılış: boot sayacını sıfırla.
+  try { boot_sayac_sifirla(); } catch { }
 
   // Kesin gosterim: whenReady'den 2 sn sonra pencere gorunur degilse zorla goster.
   setTimeout(() => {

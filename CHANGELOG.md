@@ -1,5 +1,11 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.129.0] — 2026-12-23
+### Kod sadeleştirme (ayna kalıntıları kaldırıldı)
+
+Drive aynası kod blokları (ayna_acik_mi, ayna_indir, guncelleme_ayna_hazirla,
+AYNA_INDIR_UC, Drive ayna denetim dalı) kaldırıldı. Kaynak yalnız GitHub + yerel klasör.
+
 ## [3.128.0] — 2026-12-23
 ### GitHub kanalı retry/backoff
 

@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.7.0"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.128.0"
+BETIK_SURUM="3.129.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.7.0, SHASUMS256.txt). Baska surumde kullanilmaz.
@@ -920,66 +920,16 @@ function ayna_indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
   });
 }
 
+// Ayna yer tutucuları (derleme zamanında değiştirilir; artık kullanılmıyor).
+const ARENA_AYNA_MANIFEST_ID = '__ARENA_AYNA_MANIFEST_ID__';
+const ARENA_AYNA_MANIFEST_IMZA_ID = '__ARENA_AYNA_MANIFEST_IMZA_ID__';
+
 // ---- semver + güncelleme doğrulama çekirdeği ----
 // Tek kaynak: app/guncelleme-cekirdek.js (+ app/surum.js, app/blake2b.js).
 const { surum_coz, surum_karsilastir, manifest_dogrula, guncelleme_karari, minisign_dogrula, blake2b512_saf,
         guncelleme_bildirim_anahtari, guncelleme_bildirim_gerekiyor, guncelleme_tekrar_kurulum_gerekli,
         guncelleme_tiklama_karari, guncelleme_dongusu_var } = require('./guncelleme-cekirdek.js');
-
-// ---------------------------------------------------------------------------
-// v3.61 — UZAK GUNCELLEME KAYNAGI (AYNA)
-//
-// OLCULEN EKSIK (kullanici sorusu): guncelleme yalniz YEREL klasore bakiyordu.
-// Kullanici her yeni surumde dosyalari elle ~/.local/share/arena-ai/guncelleme
-// icine koymak zorundaydi. "Hepsi bir arada" olmuyordu.
-//
-// Artik iki kaynak var; SIRA: once ayna (varsa), yoksa yerel klasor.
-// Guven zinciri DEGISMIYOR: indirilen her sey sha256 + minisign ile dogrulanir.
-// Ayna ele gecirilse bile imzasiz paket KURULAMAZ.
-// ---------------------------------------------------------------------------
-
-// Ayna kimlikleri. Bos ise uzak denetim YAPILMAZ (varsayilan: kapali).
-// Derleme zamani: AYNA_MANIFEST_ID=... AYNA_MANIFEST_IMZA_ID=... ./arena-ai-appimage.sh
-const ARENA_AYNA_MANIFEST_ID = '__ARENA_AYNA_MANIFEST_ID__';
-const ARENA_AYNA_MANIFEST_IMZA_ID = '__ARENA_AYNA_MANIFEST_IMZA_ID__';
-// v3.124.0: Drive aynası kullanımdan kaldırıldı — güncelleme kaynağı yalnız
-// GitHub repo + Release. Ayna akışı her zaman kapalı.
-const ARENA_AYNA_ACIK = false;
-
-function ayna_acik_mi() {
-  if (process.env.ARENA_AYNA_KAPALI === '1') return false;   // --sade / test icin
-  return ARENA_AYNA_ACIK;
-}
-
-// Sabit Drive kimlikleri (derleme zamani verilir; bos ise ayna kapali).
-function ayna_manifest_id() {
-  if (process.env.ARENA_AYNA_MANIFEST_ID) return process.env.ARENA_AYNA_MANIFEST_ID;
-  return ARENA_AYNA_MANIFEST_ID;
-}
-function ayna_manifest_imza_id() {
-  if (process.env.ARENA_AYNA_MANIFEST_IMZA_ID) return process.env.ARENA_AYNA_MANIFEST_IMZA_ID;
-  return ARENA_AYNA_MANIFEST_IMZA_ID;
-}
-
-// OLCULDU (v3.61): Drive'in API ucu (googleapis.com/drive/v3) ANAHTAR ISTEMIYOR
-// DEMIYOR — anahtarsiz istek 403 "missing a valid API key" aliyor. Ama
-//    https://drive.google.com/uc?export=download&id=<ID>
-// anahtarsiz CALISIYOR (olculdu: HTTP 200, dogru baytlar).
-// Bu yuzden LISTELEME yok: manifestin KENDI Drive kimligi sabit tutulur,
-// paket kimlikleri de imzali manifestin icinden gelir.
-const AYNA_INDIR_UC = 'https://drive.google.com/uc?export=download&id=%s&confirm=t';
-
-// ---------------------------------------------------------------------------
-// v3.111 — UYGULAMA GUNCELLEME KANALI: 1) yerel klasor (imzali paket),
-// 2) Drive aynasi. GitHub UYGULAMA kanali TAMAMEN KALDIRILDI.
-//
-// NEDEN (kullanici, 2026-12-01): "ARENA_GITHUB_REPO diye bir sey yok, sadece
-// electron resmi release var." Arena'nin uzak deposu YOKTU; kanal yalnizca
-// gurultu uretiyordu: 'GitHub'de yeni surum var: 45.5.0 (AppImage varligi
-// yok)' — cunku ARENA_GITHUB_REPO electron/electron'a dusuyordu ve orada
-// AppImage paketi hic olmadı. Electron CALISMA ZAMANI kanali (asagidaki
-// ARENA_ELECTRON_REPO) aynen kalir; o resmi electron/electron release'lerini
-// okur ve gercekten urun verir.
+const { guncelleme_kaynagi_oku, guncelleme_paketi_hazirla, guncelleme_atomik_yerlestir } = require('./guncelleme-io.js');
 
 // v3.106 — ELECTRON KANALI AYRI DEPO.
 // Derleme zamani: ARENA_ELECTRON_REPO=owner/repo (varsayilan electron/electron)
@@ -1555,102 +1505,6 @@ async function electron_bilgi_getir(elle) {
 // gerekcesi yukarida). zsync_indir araci kaldi: uzak ayna/yayin .zsync
 // uretmeye devam ediyor, elle delta guncelleme icin kullanilabilir.
 
-// Tek bir dosyayi HTTPS ile indirir. Yeniden baslatilabilir (Range).
-function ayna_indir(dosyaId, hedefYol, ilerleme, _yonSayisi) {
-  // v3.61 — OLCULDU: Drive indirme adresi HTTP 303 ile yonlendiriyor.
-  // https.get yonlendirmeyi TAKIP ETMEZ -> indirme sessizce basarisiz olurdu.
-  // Bu yuzden 301/302/303/307/308 elle takip edilir (en fazla 5 adim).
-  const yon = _yonSayisi || 0;
-  return new Promise((cozum) => {
-    let boy = 0;
-    try { boy = fs.existsSync(hedefYol) ? fs.statSync(hedefYol).size : 0; } catch { boy = 0; }
-    const adres = AYNA_INDIR_UC.replace('%s', encodeURIComponent(dosyaId));
-    let istek;
-    try {
-      istek = https.get(adres, {
-        headers: boy > 0 ? { Range: 'bytes=' + boy + '-' } : {},
-        timeout: 60000,
-      }, (yanit) => {
-        // YONLENDIRME: Drive 303 ile baska bir adrese gonderiyor.
-        if ([301, 302, 303, 307, 308].includes(yanit.statusCode)) {
-          try { yanit.resume(); } catch { }
-          const hedef = yanit.headers.location;
-          if (!hedef) return cozum({ basarili: false, neden: 'yönlendirme başlığı yok' });
-          if (yon >= 5) return cozum({ basarili: false, neden: 'çok fazla yönlendirme' });
-          // Yalniz https'e yonlendir (guvenlik: http'ye dusurulmesin)
-          if (!/^https:\/\//i.test(hedef)) {
-            return cozum({ basarili: false, neden: 'güvenli olmayan yönlendirme: ' + hedef.slice(0, 60) });
-          }
-          return ayna_indir_url(hedef, hedefYol, ilerleme, boy, yon + 1).then(cozum);
-        }
-        if (yanit.statusCode !== 200 && yanit.statusCode !== 206) {
-          try { yanit.resume(); } catch { }
-          return cozum({ basarili: false, neden: 'HTTP ' + yanit.statusCode });
-        }
-        // Drive buyuk dosyalarda "virus taramasi yapilamadi" HTML sayfasi dondurebilir.
-        // confirm=t bunu genelde atlar; yine de HTML gelirse SESSIZ KABUL ETME.
-        const tur = String(yanit.headers['content-type'] || '');
-        if (/text\/html/i.test(tur)) {
-          let d = '';
-          yanit.on('data', (c) => { d += c; });
-          yanit.on('end', () => cozum({
-            basarili: false,
-            neden: 'Drive HTML sayfası döndürdü (indirme onayı gerekiyor) — ' +
-                   (/confirm=/i.test(d) ? 'confirm jetonu bulundu' : 'jeton yok'),
-          }));
-          return;
-        }
-        const yaz = fs.createWriteStream(hedefYol, yanit.statusCode === 206 ? { flags: 'a' } : {});
-        yanit.on('data', (p) => {
-          boy += p.length;
-          if (ilerleme) { try { ilerleme(boy); } catch { } }
-        });
-        yanit.pipe(yaz);
-        yaz.on('finish', () => { try { yaz.close(); } catch { } cozum({ basarili: true, boy }); });
-        yaz.on('error', (e) => cozum({ basarili: false, neden: 'yazma: ' + e.message }));
-      });
-    } catch (e) {
-      return cozum({ basarili: false, neden: 'istek: ' + ((e && e.message) || e) });
-    }
-    istek.on('timeout', () => { try { istek.destroy(); } catch { } cozum({ basarili: false, neden: 'zaman aşımı' }); });
-    istek.on('error', (e) => cozum({ basarili: false, neden: 'ağ: ' + ((e && e.message) || e) }));
-  });
-}
-
-
-// ---- güncelleme G/Ç katmanı (tek kaynak: app/guncelleme-io.js) -----------
-// guncelleme_kaynagi_oku    : imzalı manifesti okur (durum: var/yok/hata)
-// guncelleme_paketi_hazirla : .part'a kopyalar, sha256 + minisign + sürüm
-// guncelleme_atomik_yerlestir: ÖNCE .bak, SONRA rename; hata olursa geri al
-// paketlenir (Dockerfile COPY + paketle.sh) — Electron'a bağımlı DEĞİL.
-const {
-  guncelleme_kaynagi_oku,
-  guncelleme_paketi_hazirla,
-  guncelleme_atomik_yerlestir,
-  genel_anahtar_ayarla: guncelleme_anahtarini_ayarla,
-} = require('./guncelleme-io.js');
-// Gömülü anahtar TEK yerde (yukarıdaki const) durur; modül kopya taşımaz.
-try { guncelleme_anahtarini_ayarla(ARENA_GENEL_ANAHTAR); } catch { }
-
-
-// Çalışan AppImage'ın yolu (AppImage runtime sağlar). Yoksa null.
-function guncelleme_hedef_dosya() {
-  const yol = process.env.APPIMAGE;
-  if (!yol) return null;
-  try { if (!fs.existsSync(yol)) return null; } catch { return null; }
-  return yol;
-}
-
-// ---------------------------------------------------------------------------
-// v3.99 — ZSYNC DELTASI: tam paket yerine yalnız DEĞİŞEN bloklar iner.
-//
-// Neden: AppImage 114 MB; Electron/Chromium artışında dosyanın %90'ı aynı.
-// `zsync` eski dosyayı tohum alıp yalnız farklı blokları indirir.
-//
-// GÜVEN ZİNCİRİ DEĞİŞMEZ: delta sonucu da aynı sha256 + minisign
-// doğrulamasından geçer (guncelleme_paketi_hazirla). zsync bozuk/eksik dosya
-// üretirse doğrulama reddeder ve tam indirmeye düşülür.
-// ---------------------------------------------------------------------------
 function zsync_indir(zsyncUrl, hedef, tohum) {
   return new Promise((cozum) => {
     const adres = String(zsyncUrl || '');
@@ -1811,69 +1665,6 @@ function guncelleme_bildir_ve_sor(hemen) {
     gl('güncelleme: elle denetim — devir beklemesiz başlatılıyor (' + b.surum + ')');
     guncelleme_yeniden_baslat();
   }
-}
-
-// v3.61 — AYNA ONCE: varsa uzak kaynagi indirip yerel onbellege yazar,
-// sonra AYNI dogrulama zinciri (sha256 + minisign) calisir.
-// Ayna kapali/erisilemezse sessizce yerel klasore duser; kullaniciya soylenir.
-async function guncelleme_ayna_hazirla(elle) {
-  const klasor = guncelleme_klasoru();
-  try { fs.mkdirSync(klasor, { recursive: true, mode: 0o700 }); } catch { }
-  if (!ayna_acik_mi()) return { durum: 'kapali' };
-
-  // Sabit kimlikler: manifest + imzasi. Paket kimligi IMZALI manifestten gelir.
-  const MANIFEST_ID = ayna_manifest_id();
-  const MANIFEST_IMZA_ID = ayna_manifest_imza_id();
-  if (!MANIFEST_ID || !MANIFEST_IMZA_ID) {
-    return { durum: 'hata', neden: 'ayna kimlikleri derlenmemiş' };
-  }
-
-  // Manifesti indir (kucuk dosya)
-  const manifestYol = path.join(klasor, 'guncelleme.json');
-  const manifestImzaYol = manifestYol + '.minisig';
-  const d1 = await ayna_indir(MANIFEST_ID, manifestYol);
-  if (!d1.basarili) return { durum: 'erisilemedi', neden: 'manifest: ' + d1.neden };
-  const d2 = await ayna_indir(MANIFEST_IMZA_ID, manifestImzaYol);
-  if (!d2.basarili) return { durum: 'erisilemedi', neden: 'manifest imzası: ' + d2.neden };
-
-  // Manifest imzali mi? (paketi indirmeden ONCE dogrula — bosuna 100 MB indirmeyelim)
-  const mt = fs.readFileSync(manifestYol);
-  const mi = minisign_dogrula(mt, fs.readFileSync(manifestImzaYol, 'utf8'), ARENA_GENEL_ANAHTAR);
-  if (!mi.gecerli) {
-    return { durum: 'hata', neden: 'ayna manifest imzası: ' + mi.neden };
-  }
-
-  let nesne;
-  try { nesne = JSON.parse(mt.toString('utf8')); } catch (e) {
-    return { durum: 'hata', neden: 'ayna manifest JSON: ' + ((e && e.message) || e) };
-  }
-
-  // Surum zaten kuruluysa 100 MB indirmeyelim
-  const karar = guncelleme_karari(app.getVersion(), nesne);
-  if (karar.durum !== 'yeni') {
-    gl('güncelleme: ayna sürümü ' + nesne.surum + ' — indirme gerekmedi (' + karar.durum + ')');
-    return { durum: 'guncel', manifest: nesne };
-  }
-
-  // Paket kimligi IMZALI manifestin icinde: ayna ele gecse bile paketi
-  // baska bir yere ceviremez (imza + sha256 tutmaz).
-  const PAKET_ID = nesne.paket_id;
-  const PAKET_IMZA_ID = nesne.paket_imza_id;
-  if (!PAKET_ID || !PAKET_IMZA_ID) {
-    return { durum: 'hata', neden: 'imzalı manifestte paket_id / paket_imza_id yok' };
-  }
-
-  // Paketi indir (buyuk; kaldigi yerden devam eder)
-  const paketYol = path.join(klasor, nesne.dosya);
-  const imzaYol = paketYol + '.minisig';
-  if (elle) { try { dialog_yerine_bildirim('Güncelleme indiriliyor', nesne.surum + ' — lütfen bekleyin.'); } catch { } }
-  const d3 = await ayna_indir(PAKET_ID, paketYol);
-  if (!d3.basarili) return { durum: 'erisilemedi', neden: 'paket: ' + d3.neden };
-  const d4 = await ayna_indir(PAKET_IMZA_ID, imzaYol);
-  if (!d4.basarili) return { durum: 'erisilemedi', neden: 'paket imzası: ' + d4.neden };
-
-  gl('güncelleme: aynadan indirildi (' + d3.boy + ' bayt) — doğrulama yerel zincirde');
-  return { durum: 'indirildi', manifest: nesne, boy: d3.boy };
 }
 
 // v3.125.1 — GitHub Release uygulama kanalı (Drive aynası ve yerel klasör
@@ -2051,80 +1842,22 @@ async function guncelleme_denetle(elle) {
     gl('güncelleme: yerel paket kurulabilir değil, Drive aynasına düşülüyor — ' + k.neden);
   }
 
-  let ayna = { durum: 'kapali' };
-  if (ayna_acik_mi()) {
-    try { ayna = await guncelleme_ayna_hazirla(elle); }
-    catch (e) { ayna = { durum: 'erisilemedi', neden: 'ayna: ' + ((e && e.message) || e) }; }
-    if (ayna.durum === 'erisilemedi') gl('güncelleme: ayna erişilemedi — ' + ayna.neden);
-    if (ayna.durum === 'hata') gl('güncelleme: AYNA HATASI — ' + ayna.neden);
-  }
-
-  if (ayna.durum === 'kapali') {
-    // v3.101 — ÖLÇÜLDÜ (kullanıcı ekranı, v3.99): GitHub'da yeni Electron bulununca akış
-    // yine buraya düşüyor ve ARDI ARDINA iki bildirim çıkıyordu:
-    //   (1) "Yeni sürüm 45.5.0 mevcut"   (2) "Güncelleme kaynağı yok"
-    // İkincisi YANLIŞ: kaynak var (GitHub). Eksik olan yalnız KURULABİLİR AppImage paketi.
-    // Artık ikinci bildirim yok; kurulum yolu tek satır günlüğe yazılır.
-    GUNCELLEME_DURUM.bulunan = null;
-    // v3.106 — Electron devri UYGULAMA kanalindan bagimsiz. v3.111 — uygulama
-    // GitHub kanali kaldirildi; "githubYeni" durumu artik mevcut degil.
-    if (elektronCalisma && elektronCalisma.surum) {
-      gl('güncelleme: AppImage paketi yok — Electron ' + elektronCalisma.surum +
-         ' çalışma zamanı kuruldu, boşta devirle etkinleşecek (yeniden derleme gerekmez)');
-      guncelleme_menuyu_guncelle();
-      return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + elektronCalisma.surum + ' çalışma zamanı kuruldu)' };
-    }
-    gl('güncelleme: kaynak yok (yerel klasör yok ve Drive aynası kapalı)');
-    GUNCELLEME_DURUM.hata = 'güncelleme kaynağı yok';
-    if (elle) { try { dialog_yerine_bildirim('Güncelleme kaynağı yok',
-      'Kurulabilir AppImage paketi yok — ' + k.neden + '. Ağ kaynağı da tanımlı değil. Klasör: ' + guncelleme_klasoru() +
-      '\n\nYeni sürüm yayınlamak: guncelleme-yayinla.sh <sürüm> --electron <s> --depo'); } catch { } }
-    guncelleme_menuyu_guncelle();
-    return { durum: 'yok', neden: 'güncelleme kaynağı yok' };
-  }
-
-  if (ayna.durum === 'erisilemedi') {
-    GUNCELLEME_DURUM.bulunan = null;
-    GUNCELLEME_DURUM.hata = ayna.neden || 'Drive aynası erişilemedi';
-    gl('güncelleme: HATA — ' + GUNCELLEME_DURUM.hata);
-    if (elle) { try { dialog_yerine_bildirim('Hata: ' + GUNCELLEME_DURUM.hata); } catch { } }
-    guncelleme_menuyu_guncelle();
-    return { durum: 'hata', neden: GUNCELLEME_DURUM.hata };
-  }
-
-  if (ayna.durum === 'hata') {
-    GUNCELLEME_DURUM.bulunan = null;
-    GUNCELLEME_DURUM.hata = ayna.neden;
-    gl('güncelleme: HATA — ' + ayna.neden);
-    if (elle) { try { dialog_yerine_bildirim('Hata: ' + ayna.neden); } catch { } }
-    guncelleme_menuyu_guncelle();
-    return { durum: 'hata', neden: ayna.neden };
-  }
-
-  if (ayna.durum === 'guncel') {
-    GUNCELLEME_DURUM.bulunan = null;
-    if (elle) { try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { } }
-    guncelleme_menuyu_guncelle();
-    return { durum: 'ayni', surum: mevcut };
-  }
-
-  if (ayna.durum === 'indirildi') {
-    GUNCELLEME_DURUM.bulunan = { surum: ayna.manifest.surum, manifest: ayna.manifest, kaynak: 'drive' };
-    // v3.121 — "Güncelleme var" uyarısı (tıklanabilir) — kurulum yapılmadan ÖNCE.
-    guncelleme_bildirimi_goster(ayna.manifest.surum, 'uygulama', () => { guncelleme_simdi('uygulama'); });
-    guncelleme_bildir_ve_sor(elle);
-    guncelleme_menuyu_guncelle();
-    return { durum: 'yeni', surum: ayna.manifest.surum, kaynak: 'drive' };
-  }
-
-  // Bilinmeyen durum
+  // v3.128.1 — Drive aynası kaldırıldı; kaynak yalnız GitHub + yerel klasör.
   GUNCELLEME_DURUM.bulunan = null;
-  GUNCELLEME_DURUM.hata = 'bilinmeyen güncelleme durumu';
-  gl('güncelleme: HATA — ' + GUNCELLEME_DURUM.hata);
-  if (elle) { try { dialog_yerine_bildirim('Hata: ' + GUNCELLEME_DURUM.hata); } catch { } }
+  if (elektronCalisma && elektronCalisma.surum) {
+    gl('güncelleme: AppImage paketi yok — Electron ' + elektronCalisma.surum +
+       ' çalışma zamanı kuruldu, boşta devirle etkinleşecek');
+    guncelleme_menuyu_guncelle();
+    return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + elektronCalisma.surum + ' çalışma zamanı kuruldu)' };
+  }
+  gl('güncelleme: kaynak yok (yerel klasör yok, GitHub kanalı yeni sürüm bulamadı)');
+  GUNCELLEME_DURUM.hata = 'güncelleme kaynağı yok';
+  if (elle) { try { dialog_yerine_bildirim('Güncelleme kaynağı yok',
+    'Kurulabilir AppImage paketi yok — ' + k.neden + '. Klasör: ' + guncelleme_klasoru()); } catch { } }
   guncelleme_menuyu_guncelle();
-  return { durum: 'hata', neden: GUNCELLEME_DURUM.hata };
+  return { durum: 'yok', neden: 'güncelleme kaynağı yok' };
 }
+
 // Modal ileti kutusu yerine bildirim (pencere yoksa da çalı¸sr)
 function dialog_yerine_bildirim(baslik, govde) {
   gl('bildirim: ' + baslik + ' — ' + String(govde).replace(/\n/g, ' | '));

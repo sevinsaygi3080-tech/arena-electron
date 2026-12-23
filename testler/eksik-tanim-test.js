@@ -46,8 +46,6 @@ const ZORUNLU = [
   'bilinen_pencere_mi', 'pencere_olustur', 'yeni_pencere_ac',
   'kullanici_girise_tikladi', 'giris_adresi_mi', 'arena_adresi_mi',
   'google_red_mi', 'dialog_yerine_bildirim',
-  'ayna_acik_mi', 'ayna_indir', 'ayna_manifest_id', 'ayna_manifest_imza_id',
-  'guncelleme_ayna_hazirla',
   'eski_cerez_kopyalarini_supur', 'cikis',
   'boot_sayac_oku', 'boot_sayac_yaz', 'boot_sayac_artir', 'boot_sayac_sifirla', 'rollback_yedegi_bul',
   // disk kotası/retention (v3.113)

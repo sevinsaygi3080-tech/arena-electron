@@ -1577,7 +1577,12 @@ async function guncelleme_ayna_hazirla(elle) {
 async function github_app_guncelleme_kontrol() {
   const repo = 'sevinsaygi3080-tech/arena-electron';
   const adres = 'https://api.github.com/repos/' + repo + '/releases/latest';
-  const metin = await https_metin(adres);
+  let metin = { basarili: false, neden: 'denenmedi' };
+  for (let deneme = 0; deneme < 3; deneme++) {
+    metin = await https_metin(adres);
+    if (metin.basarili) break;
+    if (deneme < 2) await new Promise((r) => setTimeout(r, 1000 * (deneme + 1)));
+  }
   if (!metin.basarili) return { durum: 'hata', neden: metin.neden };
   let nesne;
   try { nesne = JSON.parse(metin.metin); } catch (e) { return { durum: 'hata', neden: 'JSON: ' + ((e && e.message) || e) }; }

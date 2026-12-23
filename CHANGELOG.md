@@ -1,5 +1,10 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.128.0] — 2026-12-23
+### GitHub kanalı retry/backoff
+
+Ağ kesintisinde false negative önlendi: 3 deneme, artan bekleme.
+
 ## [3.127.0] — 2026-12-23
 ### Otomatik rollback (boot counter)
 

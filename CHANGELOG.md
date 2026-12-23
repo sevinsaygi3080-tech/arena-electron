@@ -1,5 +1,8 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.130.0] — 2026-12-23
+### Kod sadeleştirme tamamlandı (ayna kalıntıları kaldırıldı, on-kapı temiz)
+
 ## [3.129.0] — 2026-12-23
 ### Kod sadeleştirme (ayna kalıntıları kaldırıldı)
 

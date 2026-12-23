@@ -624,7 +624,14 @@ const ARENA_AYNA_MANIFEST_IMZA_ID = '__ARENA_AYNA_MANIFEST_IMZA_ID__';
 const { surum_coz, surum_karsilastir, manifest_dogrula, guncelleme_karari, minisign_dogrula, blake2b512_saf,
         guncelleme_bildirim_anahtari, guncelleme_bildirim_gerekiyor, guncelleme_tekrar_kurulum_gerekli,
         guncelleme_tiklama_karari, guncelleme_dongusu_var } = require('./guncelleme-cekirdek.js');
-const { guncelleme_kaynagi_oku, guncelleme_paketi_hazirla, guncelleme_atomik_yerlestir } = require('./guncelleme-io.js');
+const {
+  guncelleme_kaynagi_oku,
+  guncelleme_paketi_hazirla,
+  guncelleme_atomik_yerlestir,
+  genel_anahtar_ayarla: guncelleme_anahtarini_ayarla,
+} = require('./guncelleme-io.js');
+// Gömülü anahtar TEK yerde (yukarıdaki const) durur; modül kopya taşımaz.
+try { guncelleme_anahtarini_ayarla(ARENA_GENEL_ANAHTAR); } catch { }
 
 // v3.106 — ELECTRON KANALI AYRI DEPO.
 // Derleme zamani: ARENA_ELECTRON_REPO=owner/repo (varsayilan electron/electron)

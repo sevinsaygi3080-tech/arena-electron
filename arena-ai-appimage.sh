@@ -2148,6 +2148,7 @@ function guncelleme_uygula() {
   if (!guncelleme_tekrar_kurulum_gerekli(GUNCELLEME_KURULDU_SURUM, b.surum)) {
     gl('güncelleme: ' + b.surum + ' bu oturumda zaten kuruldu — tekrar kurulmuyor');
     try { devir_planla(b.surum); } catch { }
+    try { boot_sayac_sifirla(); } catch { }
     guncelleme_bildirimi_goster(b.surum, 'uygulama', () => { guncelleme_simdi('uygulama'); });
     guncelleme_menuyu_guncelle();
     return { basarili: true, surum: b.surum, tekrar: true };
@@ -2210,6 +2211,7 @@ function guncelleme_uygula() {
     // v3.104 — Yerleştirme başarılı: pencereyi kapatmadan boşta devri planla.
     // Gmail/oturum çerezleri diske yazılıp yeni AppImage aynı userData ile açılır.
     try { devir_planla(b.surum); } catch { }
+    try { boot_sayac_sifirla(); } catch { }
     // v3.121 — Artık "kuruldu" değil, TIKLANABİLİR "Güncelleme var" bildirimi:
     // tıklayınca sessizce yeni sürüme geçilir (pencere kapanıp açılır).
     const gosterildi = guncelleme_bildirimi_goster(b.surum, 'uygulama', () => { guncelleme_simdi('uygulama'); });
@@ -5938,19 +5940,25 @@ try {
   try {
     const sayac = boot_sayac_artir();
     gl('boot sayacı: ' + sayac + '/' + BOOT_ESIK);
-    if (sayac >= BOOT_ESIK) {
+    // Rollback yalnız GÜNCELLEME SONRASI başarısız açılışlarda (guncelleme-kuruldu
+    // işareti varken) devreye girer; eski .bak yedeği güncellemenin parçasıdır.
+    const kurulduIsareti = path.join(guncelleme_klasoru(), 'guncelleme-kuruldu.json');
+    const guncellemeSonrasi = fs.existsSync(kurulduIsareti);
+    if (sayac >= BOOT_ESIK && guncellemeSonrasi) {
       const yedek = rollback_yedegi_bul();
       if (yedek) {
-        gl('KURTARMA: ' + (sayac) + ' başarısız açılış — yedeğe dönülüyor: ' + yedek);
+        gl('KURTARMA: ' + sayac + ' başarısız açılış — yedeğe dönülüyor: ' + yedek);
         try { fs.renameSync(yedek, process.execPath); } catch (e) { gl('rollback rename hatası: ' + ((e && e.message) || e)); }
+        try { fs.unlinkSync(kurulduIsareti); } catch { }
         boot_sayac_sifirla();
         try { app.relaunch(); } catch { }
         app.exit(0);
         return;
-      } else {
-        gl('KURTARMA: yedek yok — normal açılışa devam');
-        boot_sayac_sifirla();
       }
+    }
+    if (sayac >= BOOT_ESIK) {
+      gl('KURTARMA: yedek/kuruldu işareti yok — normal açılışa devam, sayaç sıfırlanıyor');
+      boot_sayac_sifirla();
     }
   } catch (e) { gl('boot sayacı hatası: ' + ((e && e.message) || e)); }
 

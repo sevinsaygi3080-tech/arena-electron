@@ -114,11 +114,7 @@ console.log('5) Sıralama: uyarı kurulumdan ÖNCE çıkar');
   const kurulum = main.indexOf('guncelleme_bildir_ve_sor(elle)', yerel);
   kontrol('yerel klasör kanalında bildirim kurulumdan önce',
     yerel > 0 && bildirim > yerel && kurulum > bildirim, 'yerel=' + yerel + ' bildirim=' + bildirim + ' kurulum=' + kurulum);
-  const ayna = main.indexOf("GUNCELLEME_DURUM.bulunan = { surum: ayna.manifest.surum");
-  const aynaBildirim = main.indexOf("guncelleme_bildirimi_goster(ayna.manifest.surum, 'uygulama'", ayna);
-  const aynaKurulum = main.indexOf('guncelleme_bildir_ve_sor(elle)', ayna);
-  kontrol('Drive aynası kanalında bildirim kurulumdan önce',
-    ayna > 0 && aynaBildirim > ayna && aynaKurulum > aynaBildirim);
+  // v3.130 — Drive aynası kaldırıldı; yalnız yerel + GitHub kanalları ölçümlü.
 }
 
 console.log('6) Çift bildirim yok (eski "Güncelleme kuruldu" bildirimi kaldırıldı)');

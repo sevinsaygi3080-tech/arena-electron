@@ -133,7 +133,7 @@ kontrol('Ed (önceden özetlenmemiş) reddedilir', cekirdek.minisign_dogrula(ice
 
     kontrol('openPath Promise kodu kaldırıldı (güncelleme klasörü aç menüsü kaldırıldı)', !/Promise\.resolve\(shell\.openPath/.test(main));
     kontrol('"kaynak yok" iletisi gerekçe + klasör durumu taşır',
-      /Güncelleme kaynağı yok',\s*\n?\s*'Kurulabilir AppImage paketi yok — ' \+ k\.neden/.test(main));
+      /Güncelleme kaynağı yok',\s*\n?\s*'Kurulabilir AppImage paketi yok — ' \+ \(githubHata \|\| k\.neden/.test(main));
     // v3.113 — gövde app/guncelleme-io.js'te (modülerleşme; kural aynı).
     const ioKaynak = fs.readFileSync(path.join(__dirname, '..', '..', 'app', 'guncelleme-io.js'), 'utf8');
     kontrol('v3.109: klasör varken "yok" denmez (içerik sayılır)',

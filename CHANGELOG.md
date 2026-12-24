@@ -1,5 +1,8 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.137.2] — 2026-12-24
+### Test uyumu ve güncelleme teşhisi düzeltmeleri
+
 ## [3.137.1] — 2026-12-24
 ### Kaynak eşitleme düzeltmesi
 

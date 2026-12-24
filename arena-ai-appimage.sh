@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.7.0"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.137.1"
+BETIK_SURUM="3.137.2"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.7.0, SHASUMS256.txt). Baska surumde kullanilmaz.

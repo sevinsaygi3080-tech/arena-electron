@@ -90,6 +90,10 @@ const parcalar = [
   ayikla('disk_kullanim_raporu'),
   ayikla('onbellek_kotasini_uygula'),
   ayikla('guncelleme_bayak_artik_temizle'),
+  ayikla('guncelleme_eski_manifesti_sil'),
+  ayikla('guncelleme_bayat_kaynak_temizle'),
+  "function guncelleme_kaynagi_oku() { return { durum: 'yok', neden: 'test' }; }",
+  "function guncelleme_karari() { return { durum: 'ayni' }; }",
   ayikla('electron_eski_surumleri_temizle'),
   ayikla('disk_kullanimini_goster'),
   ayikla('disk_temizligi_calistir'),
@@ -104,7 +108,7 @@ const glMesajlari = [];
 let api;
 try {
   api = new Function('fs', 'path', 'os', 'app', 'gl', parcalar.join('\n'))(
-    fs, path, os, { getPath: () => USER_DATA }, (m) => glMesajlari.push(String(m)));
+    fs, path, os, { getPath: () => USER_DATA, getVersion: () => '3.137.1' }, (m) => glMesajlari.push(String(m)));
 } catch (e) {
   console.log('  ✘ işlevler ayıklanamadı: ' + ((e && e.message) || e));
   process.exit(1);

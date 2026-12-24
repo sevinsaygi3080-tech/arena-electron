@@ -1486,6 +1486,7 @@ async function guncelleme_denetle(elle) {
   if (k.durum === 'hata') {
     GUNCELLEME_DURUM.bulunan = null;
     GUNCELLEME_DURUM.hata = k.neden;
+    GUNCELLEME_DURUM.durum = 'hata';
     gl('güncelleme: HATA — ' + k.neden);
     if (elle) { try { dialog_yerine_bildirim('Hata: ' + k.neden); } catch { } }
     guncelleme_menuyu_guncelle();
@@ -1497,6 +1498,7 @@ async function guncelleme_denetle(elle) {
     gl('güncelleme: mevcut=' + mevcut + ' yerel=' + k.manifest.surum + ' karar=' + karar.durum);
     if (karar.durum === 'yeni') {
       GUNCELLEME_DURUM.bulunan = { surum: k.manifest.surum, manifest: k.manifest, kaynak: klasor };
+      GUNCELLEME_DURUM.durum = 'yeni';
       // v3.121 — "Güncelleme var" uyarısı (tıklanabilir) — kurulum yapılmadan ÖNCE.
       guncelleme_bildirimi_goster(k.manifest.surum, 'uygulama', () => { guncelleme_simdi('uygulama'); });
       guncelleme_bildir_ve_sor(elle);
@@ -1506,10 +1508,14 @@ async function guncelleme_denetle(elle) {
     GUNCELLEME_DURUM.bulunan = null;
     if (karar.durum === 'eski') {
       GUNCELLEME_DURUM.hata = 'Kaynaktaki sürüm (' + karar.surum + ') kuruludan (' + mevcut + ') ESKİ — kurulmadı.';
+      GUNCELLEME_DURUM.durum = 'eski';
       gl('güncelleme: sürüm düşürme reddedildi (' + karar.surum + ' < ' + mevcut + ')');
       if (elle) { try { dialog_yerine_bildirim('Hata: ' + GUNCELLEME_DURUM.hata); } catch { } }
-    } else if (elle && !(elektronCalisma && elektronCalisma.surum)) {
-      try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { }
+    } else {
+      GUNCELLEME_DURUM.durum = 'yok';
+      if (elle && !(elektronCalisma && elektronCalisma.surum)) {
+        try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { }
+      }
     }
     guncelleme_menuyu_guncelle();
     return { durum: karar.durum, surum: mevcut };
@@ -1518,18 +1524,21 @@ async function guncelleme_denetle(elle) {
   // -------------------------------------------------------------------------
   // 2b) GitHub Release uygulama kanalı (yerel klasörde paket yoksa)
   // -------------------------------------------------------------------------
+  let githubGuncel = null;
   if (k.durum !== 'var') {
     try {
       const gh = await github_app_guncelleme_kontrol();
       if (gh && gh.durum === 'tamam') {
         GUNCELLEME_DURUM.bulunan = { surum: gh.surum, manifest: null, kaynak: gh.kaynak,
           github: true, dosya: gh.dosya, sha256: gh.sha256 };
+        GUNCELLEME_DURUM.durum = 'yeni';
         gl('güncelleme: GitHub ' + gh.surum + ' indirildi ve doğrulandı');
         guncelleme_bildirimi_goster(gh.surum, 'uygulama', () => { guncelleme_simdi('uygulama'); });
         guncelleme_menuyu_guncelle();
         return { durum: 'yeni', surum: gh.surum, kaynak: gh.kaynak };
       }
       if (gh && gh.durum === 'hata') gl('güncelleme: GitHub app kanalı hata — ' + gh.neden);
+      if (gh && gh.durum === 'yok') githubGuncel = gh.surum;
     } catch (e) { gl('güncelleme: GitHub app kanalı istisnası — ' + ((e && e.message) || e)); }
   }
 
@@ -1539,13 +1548,22 @@ async function guncelleme_denetle(elle) {
   // v3.128.1 — Drive aynası kaldırıldı; kaynak yalnız GitHub + yerel klasör.
   GUNCELLEME_DURUM.bulunan = null;
   if (elektronCalisma && elektronCalisma.surum) {
+    GUNCELLEME_DURUM.durum = 'yok';
     gl('güncelleme: AppImage paketi yok — Electron ' + elektronCalisma.surum +
        ' çalışma zamanı kuruldu, boşta devirle etkinleşecek');
     guncelleme_menuyu_guncelle();
     return { durum: 'yok', neden: 'AppImage paketi yok (Electron ' + elektronCalisma.surum + ' çalışma zamanı kuruldu)' };
   }
+  if (githubGuncel) {
+    GUNCELLEME_DURUM.durum = 'yok';
+    gl('güncelleme: GitHub zaten güncel (' + githubGuncel + ')');
+    if (elle) { try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + app.getVersion() + ' — yeni sürüm yok.'); } catch { } }
+    guncelleme_menuyu_guncelle();
+    return { durum: 'yok', surum: githubGuncel };
+  }
   gl('güncelleme: kaynak yok (yerel klasör yok, GitHub kanalı yeni sürüm bulamadı)');
   GUNCELLEME_DURUM.hata = 'güncelleme kaynağı yok';
+  GUNCELLEME_DURUM.durum = 'hata';
   if (elle) { try { dialog_yerine_bildirim('Güncelleme kaynağı yok',
     'Kurulabilir AppImage paketi yok — ' + k.neden + '. Klasör: ' + guncelleme_klasoru()); } catch { } }
   guncelleme_menuyu_guncelle();

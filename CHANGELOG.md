@@ -1,5 +1,8 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.135.0] — 2026-12-24
+### Güncelleme: güncel sürüm "Güncelleme sorunu" sayılmıyor, durum izleniyor
+
 ## [3.133.0] — 2026-12-24
 ### Temizlik: ayna kalıntıları ve ölü kod kaldırıldı
 

@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.7.0"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.135.0"
+BETIK_SURUM="3.136.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.7.0, SHASUMS256.txt). Baska surumde kullanilmaz.
@@ -1786,7 +1786,7 @@ async function guncelleme_denetle(elle) {
   // 2) Yerel klasor (AppImage guncelleme paketi icin kaynak)
   // -------------------------------------------------------------------------
   const klasor = guncelleme_klasoru();
-  const k = guncelleme_kaynagi_oku(klasor);
+  let k = guncelleme_kaynagi_oku(klasor);
 
   if (k.durum === 'hata') {
     GUNCELLEME_DURUM.bulunan = null;
@@ -1812,18 +1812,16 @@ async function guncelleme_denetle(elle) {
     }
     GUNCELLEME_DURUM.bulunan = null;
     if (karar.durum === 'eski') {
-      GUNCELLEME_DURUM.hata = 'Kaynaktaki sürüm (' + karar.surum + ') kuruludan (' + mevcut + ') ESKİ — kurulmadı.';
-      GUNCELLEME_DURUM.durum = 'eski';
-      gl('güncelleme: sürüm düşürme reddedildi (' + karar.surum + ' < ' + mevcut + ')');
-      if (elle) { try { dialog_yerine_bildirim('Hata: ' + GUNCELLEME_DURUM.hata); } catch { } }
+      gl('güncelleme: yerel kaynak kuruludan eski (' + karar.surum + ' < ' + mevcut + ') — GitHub kanalına bakılıyor');
+      k = { durum: 'yok', neden: 'yerel kaynak kuruludan eski (' + karar.surum + ')' };
     } else {
       GUNCELLEME_DURUM.durum = 'yok';
       if (elle && !(elektronCalisma && elektronCalisma.surum)) {
         try { dialog_yerine_bildirim('Zaten güncel', 'Kurulu sürüm ' + mevcut + ' — yeni sürüm yok.'); } catch { }
       }
+      guncelleme_menuyu_guncelle();
+      return { durum: karar.durum, surum: mevcut };
     }
-    guncelleme_menuyu_guncelle();
-    return { durum: karar.durum, surum: mevcut };
   }
 
   // -------------------------------------------------------------------------

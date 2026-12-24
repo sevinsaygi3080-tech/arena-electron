@@ -1,5 +1,10 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.136.0] — 2026-12-24
+### Eski yerel güncelleme kaynağı GitHub kanalını engellemiyor
+
+Kurulu sürümden eski yerel `guncelleme.json` artık hata sayılmıyor; yok sayılıp GitHub Release kanalına bakılıyor.
+
 ## [3.135.0] — 2026-12-24
 ### Güncelleme: güncel sürüm "Güncelleme sorunu" sayılmıyor, durum izleniyor
 

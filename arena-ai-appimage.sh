@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.7.0"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.131.0"
+BETIK_SURUM="3.132.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.7.0, SHASUMS256.txt). Baska surumde kullanilmaz.
@@ -875,7 +875,7 @@ function indirme_klasoru_ayari_yaz(dizin) {
 }
 
 // Belirli bir TAM adresten indirir (yonlendirme takibi icin).
-function ayna_indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
+function indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
   return new Promise((cozum) => {
     let boy = baslangicBoy || 0;
     let istek;
@@ -892,7 +892,7 @@ function ayna_indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
           if (!/^https:\/\//i.test(hedef)) {
             return cozum({ basarili: false, neden: 'güvenli olmayan yönlendirme' });
           }
-          return ayna_indir_url(hedef, hedefYol, ilerleme, boy, yon + 1).then(cozum);
+          return indir_url(hedef, hedefYol, ilerleme, boy, yon + 1).then(cozum);
         }
         if (yanit.statusCode !== 200 && yanit.statusCode !== 206) {
           try { yanit.resume(); } catch { }
@@ -919,10 +919,6 @@ function ayna_indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
     istek.on('error', (e) => cozum({ basarili: false, neden: 'ağ: ' + ((e && e.message) || e) }));
   });
 }
-
-// Ayna yer tutucuları (derleme zamanında değiştirilir; artık kullanılmıyor).
-const ARENA_AYNA_MANIFEST_ID = '__ARENA_AYNA_MANIFEST_ID__';
-const ARENA_AYNA_MANIFEST_IMZA_ID = '__ARENA_AYNA_MANIFEST_IMZA_ID__';
 
 // ---- semver + güncelleme doğrulama çekirdeği ----
 // Tek kaynak: app/guncelleme-cekirdek.js (+ app/surum.js, app/blake2b.js).
@@ -1150,7 +1146,7 @@ async function electron_calisma_kurulumu(surum, sha256) {
   if (yerel.durum !== 'dogru') {
     const zipAdres = electron_zip_adresi(surum);
     gl('güncelleme: Electron zip indiriliyor — ' + yerel.durum + ' (' + zipAdres + ')');
-    const indir = await ayna_indir_url(zipAdres, yerel.dosya != null
+    const indir = await indir_url(zipAdres, yerel.dosya != null
       ? path.join(guncelleme_klasoru(), yerel.dosya)
       : path.join(guncelleme_klasoru(), 'electron-v' + surum + '-linux-x64.zip'));
     if (!indir.basarili) {
@@ -1701,7 +1697,7 @@ async function github_app_guncelleme_kontrol() {
   const dosya = path.join(klasor, 'ArenaAI-x86_64.AppImage');
   const part = dosya + '.part';
   try { if (fs.existsSync(part)) fs.unlinkSync(part); } catch { }
-  const ind = await ayna_indir_url(asset.browser_download_url, part, null, 0, 0);
+  const ind = await indir_url(asset.browser_download_url, part, null, 0, 0);
   if (!ind.basarili) return { durum: 'hata', neden: 'indirme: ' + ind.neden };
   let hash = '';
   try {
@@ -1845,10 +1841,6 @@ async function guncelleme_denetle(elle) {
   // -------------------------------------------------------------------------
   // 3) Drive aynasi (yerel klasor yoksa) — devre dışı (ayna_acik_mi false)
   // -------------------------------------------------------------------------
-  if (k.durum === 'yok') {
-    gl('güncelleme: yerel paket kurulabilir değil, Drive aynasına düşülüyor — ' + k.neden);
-  }
-
   // v3.128.1 — Drive aynası kaldırıldı; kaynak yalnız GitHub + yerel klasör.
   GUNCELLEME_DURUM.bulunan = null;
   if (elektronCalisma && elektronCalisma.surum) {
@@ -8135,13 +8127,9 @@ if (!s.includes("__SELFTEST_KOD__") || !s.includes("__SELFTEST_ESIK__")) {
 }
 s = s.split("__SELFTEST_KOD__").join(kodSyn);
 s = s.split("__SELFTEST_ESIK__").join(esikSyn);
-// v3.61 — guncelleme ozeti (ayna derlendiyse farkli metin)
+// v3.61 — guncelleme ozeti (yerel klasor + GitHub Release)
 if (s.includes("__ARENA_GUNC_OZET__")) {
-  const ayna = process.env.AYNA_MANIFEST_ID || "";
-  const ozet = ayna
-    ? "once AYNA (uzak klasor " + ayna + "), yoksa yerel: ~/.local/share/arena-ai/guncelleme\n" +
-      "               her paket sha256 + minisign ile dogrulanir (ayna ele gecse de imzasiz paket KURULAMAZ)"
-    : "yerel klasor: ~/.local/share/arena-ai/guncelleme (ayna derlenmedi)";
+  const ozet = "yerel klasor: ~/.local/share/arena-ai/guncelleme (GitHub Release kanali da mevcut)";
   s = s.split("__ARENA_GUNC_OZET__").join(ozet);
 }
 // v3.63 — uygulama + electron surumu (appimage-info ciktisi)
@@ -8185,16 +8173,7 @@ if (!/^RWS[A-Za-z0-9+/=]{50,}$/.test(anahtar)) {
 }
 m = m.split("__ARENA_PUBKEY__").join(anahtar);
 
-// v3.61 — AYNA (uzak guncelleme) kimligi. Bos ise uzak denetim kapali.
-const aynaManifest = process.env.AYNA_MANIFEST_ID || "";
-const aynaManifestImza = process.env.AYNA_MANIFEST_IMZA_ID || "";
-if (!m.includes("__ARENA_AYNA_MANIFEST_ID__") || !m.includes("__ARENA_AYNA_MANIFEST_IMZA_ID__")) {
-  console.error("HATA: main.js icinde ayna yer tutucusu yok");
-  process.exit(1);
-}
-m = m.split("__ARENA_AYNA_MANIFEST_ID__").join(aynaManifest);
-m = m.split("__ARENA_AYNA_MANIFEST_IMZA_ID__").join(aynaManifestImza);
-
+// (v3.132 — AYNA kimligi yer tutucuları kaldırıldı; yerel klasör + GitHub tek kaynak)
 // v3.111 — GitHub UYGULAMA kanali kaldirildi: eski GITHUB yer tutucusu
 // artik main.js govdesinde YOK (paketle-test dogrular). Electron kanali asagida.
 
@@ -8211,15 +8190,9 @@ if (!electronKanalKapali && !electronRepo) {
 m = m.split("__ARENA_ELECTRON_REPO__").join(electronKanalKapali ? "kapali" : (electronRepo || "electron/electron"));
 console.log("   electron kanali = " + (electronKanalKapali ? "kapali" : (electronRepo || "electron/electron")));
 
-// Sessiz karisiklik yasak: yalniz BIRI verilmisse uyar ve ikisini de kapat.
-if (!!aynaManifest !== !!aynaManifestImza) {
-  console.error("UYARI: ayna icin IKI kimlik gerekli (manifest + imza); biri bos -> ayna KAPALI");
-}
 fs.writeFileSync(mainYolu, m);
 console.log("   surum = " + surum + ", guncelleme anahtari = " + anahtar.slice(0, 12) + "...");
-console.log("   ayna = " + ((aynaManifest && aynaManifestImza)
-  ? ("ACIK (manifest " + aynaManifest + ")")
-  : "kapali (yerel klasor)"));
+console.log("   ayna = kapali (yerel klasor + GitHub)");
 ' "$APPDIR/usr/lib/arena-ai/resources/app/package.json" \
   "$APPDIR/usr/lib/arena-ai/resources/app/main.js" \
   "$SURUM" "$GUNCELLEME_GENEL_ANAHTAR" \

@@ -1,5 +1,8 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.132.0] — 2026-12-23
+### AYNA kalıntıları tamamen kaldırıldı (yer tutucular, fonksiyon adı indir_url)
+
 ## [3.131.0] — 2026-12-23
 ### Rollback E2E dışında devre dışı (false positive önlendi)
 

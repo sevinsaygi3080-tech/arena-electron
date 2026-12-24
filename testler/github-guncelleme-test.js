@@ -42,7 +42,7 @@ const surumCoz = surumMod.surum_coz;
 const surumKarsilastir = surumMod.surum_karsilastir;
 
 const gkSrc = al('guncelleme_klasoru');
-const aynaSrc = al('ayna_indir_url');
+const aynaSrc = al('indir_url');
 const httpsSrc = al('https_metin');
 const ghSrc = al('github_app_guncelleme_kontrol');
 if (!gkSrc || !aynaSrc || !httpsSrc || !ghSrc) {

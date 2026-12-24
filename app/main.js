@@ -570,7 +570,7 @@ function indirme_klasoru_ayari_yaz(dizin) {
 }
 
 // Belirli bir TAM adresten indirir (yonlendirme takibi icin).
-function ayna_indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
+function indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
   return new Promise((cozum) => {
     let boy = baslangicBoy || 0;
     let istek;
@@ -587,7 +587,7 @@ function ayna_indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
           if (!/^https:\/\//i.test(hedef)) {
             return cozum({ basarili: false, neden: 'güvenli olmayan yönlendirme' });
           }
-          return ayna_indir_url(hedef, hedefYol, ilerleme, boy, yon + 1).then(cozum);
+          return indir_url(hedef, hedefYol, ilerleme, boy, yon + 1).then(cozum);
         }
         if (yanit.statusCode !== 200 && yanit.statusCode !== 206) {
           try { yanit.resume(); } catch { }
@@ -614,10 +614,6 @@ function ayna_indir_url(adres, hedefYol, ilerleme, baslangicBoy, yon) {
     istek.on('error', (e) => cozum({ basarili: false, neden: 'ağ: ' + ((e && e.message) || e) }));
   });
 }
-
-// Ayna yer tutucuları (derleme zamanında değiştirilir; artık kullanılmıyor).
-const ARENA_AYNA_MANIFEST_ID = '__ARENA_AYNA_MANIFEST_ID__';
-const ARENA_AYNA_MANIFEST_IMZA_ID = '__ARENA_AYNA_MANIFEST_IMZA_ID__';
 
 // ---- semver + güncelleme doğrulama çekirdeği ----
 // Tek kaynak: app/guncelleme-cekirdek.js (+ app/surum.js, app/blake2b.js).
@@ -845,7 +841,7 @@ async function electron_calisma_kurulumu(surum, sha256) {
   if (yerel.durum !== 'dogru') {
     const zipAdres = electron_zip_adresi(surum);
     gl('güncelleme: Electron zip indiriliyor — ' + yerel.durum + ' (' + zipAdres + ')');
-    const indir = await ayna_indir_url(zipAdres, yerel.dosya != null
+    const indir = await indir_url(zipAdres, yerel.dosya != null
       ? path.join(guncelleme_klasoru(), yerel.dosya)
       : path.join(guncelleme_klasoru(), 'electron-v' + surum + '-linux-x64.zip'));
     if (!indir.basarili) {
@@ -1396,7 +1392,7 @@ async function github_app_guncelleme_kontrol() {
   const dosya = path.join(klasor, 'ArenaAI-x86_64.AppImage');
   const part = dosya + '.part';
   try { if (fs.existsSync(part)) fs.unlinkSync(part); } catch { }
-  const ind = await ayna_indir_url(asset.browser_download_url, part, null, 0, 0);
+  const ind = await indir_url(asset.browser_download_url, part, null, 0, 0);
   if (!ind.basarili) return { durum: 'hata', neden: 'indirme: ' + ind.neden };
   let hash = '';
   try {
@@ -1540,10 +1536,6 @@ async function guncelleme_denetle(elle) {
   // -------------------------------------------------------------------------
   // 3) Drive aynasi (yerel klasor yoksa) — devre dışı (ayna_acik_mi false)
   // -------------------------------------------------------------------------
-  if (k.durum === 'yok') {
-    gl('güncelleme: yerel paket kurulabilir değil, Drive aynasına düşülüyor — ' + k.neden);
-  }
-
   // v3.128.1 — Drive aynası kaldırıldı; kaynak yalnız GitHub + yerel klasör.
   GUNCELLEME_DURUM.bulunan = null;
   if (elektronCalisma && elektronCalisma.surum) {

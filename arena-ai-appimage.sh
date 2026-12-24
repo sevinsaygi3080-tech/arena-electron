@@ -8189,6 +8189,7 @@ if (!electronKanalKapali && !electronRepo) {
 }
 m = m.split("__ARENA_ELECTRON_REPO__").join(electronKanalKapali ? "kapali" : (electronRepo || "electron/electron"));
 console.log("   electron kanali = " + (electronKanalKapali ? "kapali" : (electronRepo || "electron/electron")));
+// Sessiz karisiklik yasak: ayna kaldirildi.
 
 fs.writeFileSync(mainYolu, m);
 console.log("   surum = " + surum + ", guncelleme anahtari = " + anahtar.slice(0, 12) + "...");
@@ -8477,8 +8478,6 @@ if ! komut_logla "$LOG_DIR/paketle.log" docker run --rm \
         -e "ARENA_RUN_UI_TEST=${ARENA_RUN_UI_TEST:-}" \
         -e "ARENA_UI_TEST_TIMEOUT=${ARENA_UI_TEST_TIMEOUT:-180}" \
         -e "GUNCELLEME_GENEL_ANAHTAR=$GUNCELLEME_GENEL_ANAHTAR" \
-        -e "AYNA_MANIFEST_ID=${AYNA_MANIFEST_ID:-}" \
-        -e "AYNA_MANIFEST_IMZA_ID=${AYNA_MANIFEST_IMZA_ID:-}" \
         -e "ARENA_ELECTRON_REPO=${ARENA_ELECTRON_REPO:-}" \
         -v "$APP_KAYNAK:/app/src:ro" \
         -v "$OUTPUT_DIR/work:/app/out" \

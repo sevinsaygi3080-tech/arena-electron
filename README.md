@@ -6,9 +6,22 @@ otomatik güncelleme bildirimi içerir.
 
 ## Güncelleme kaynağı
 
-Güncellemeler **yalnız GitHub repo + Release** üzerinden gelir. Uygulama açılışta
-`releases/latest` manifestini (minisign imzalı) çeker; yeni sürüm varsa çalışırken
-tıklanabilir bildirim gösterir, tıklanınca atomik devir yapar.
+Güncellemeler **GitHub repo + Release** üzerinden gelir. Uygulama önce yerel
+güncelleme klasöründeki imzalı manifeste bakar; kurulu sürümden eski manifestler
+yok sayılıp temizlenir. Ardından GitHub'daki `releases/latest` kaydı okunur:
+daha yeni bir sürüm varsa `ArenaAI-x86_64.AppImage` asset'i indirilir, release
+digest'indeki sha256 ile doğrulanır ve çalışırken tıklanabilir bildirim gösterilir;
+tıklanınca atomik devir yapılır. Güncel sürümdeyken Yardım menüsü "Güncelleme yok"
+gösterir.
+
+## Sürüm yükseltme
+
+`app/package.json`, `arena-ai-appimage.sh` (`BETIK_SURUM`), `CHANGELOG.md` ve
+`yamalar/DURUM.json` hashlerini birlikte güncellemek için:
+
+```bash
+node scripts/surum-yukselt.js 3.137.0 "kısa açıklama"
+```
 
 ## Derleme
 

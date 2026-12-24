@@ -1036,6 +1036,7 @@ function disk_temizligi_calistir() {
   const hatalar = [];
   const dene = (ad, fn) => { try { fn(); } catch (e) { hatalar.push(ad + ': ' + ((e && e.message) || e)); } };
   dene('bayat .part', () => guncelleme_bayak_artik_temizle());
+  dene('bayat güncelleme kaynağı', () => guncelleme_bayat_kaynak_temizle());
   dene('eski Electron sürümleri', () => electron_eski_surumleri_temizle());
   let onbellek = { temizlendi: false };
   dene('önbellek kotası', () => { onbellek = onbellek_kotasini_uygula(); });
@@ -1081,6 +1082,21 @@ function guncelleme_bayak_artik_temizle() {
   };
   try { temizleKlasor(guncelleme_klasoru()); } catch { }
   try { temizleKlasor(electron_calisma_koku()); } catch { }
+}
+
+// Kurulu sürümden eski imzalı yerel manifest artık işe yaramaz; temizle.
+function guncelleme_eski_manifesti_sil(kaynak) {
+  if (!kaynak || kaynak.durum !== 'var') return;
+  try { fs.unlinkSync(kaynak.manifestYolu); } catch { }
+  try { fs.unlinkSync(kaynak.imzaYolu); } catch { }
+  gl('güncelleme: bayat yerel kaynak silindi (' + kaynak.manifest.surum + ')');
+}
+
+function guncelleme_bayat_kaynak_temizle() {
+  const k = guncelleme_kaynagi_oku(guncelleme_klasoru());
+  if (k.durum === 'var' && guncelleme_karari(app.getVersion(), k.manifest).durum === 'eski') {
+    guncelleme_eski_manifesti_sil(k);
+  }
 }
 
 // Küçük bir metin dosyasını HTTPS ile indirir (yönlendirme takibi + sınır).
@@ -1411,6 +1427,7 @@ async function github_app_guncelleme_kontrol() {
 async function guncelleme_denetle(elle) {
   const mevcut = app.getVersion();
   GUNCELLEME_DURUM.denetlendi = true;
+  GUNCELLEME_DURUM.sonDenetim = new Date().toISOString();
   GUNCELLEME_DURUM.hata = null;
 
   // -------------------------------------------------------------------------
@@ -1508,6 +1525,7 @@ async function guncelleme_denetle(elle) {
     GUNCELLEME_DURUM.bulunan = null;
     if (karar.durum === 'eski') {
       gl('güncelleme: yerel kaynak kuruludan eski (' + karar.surum + ' < ' + mevcut + ') — GitHub kanalına bakılıyor');
+      guncelleme_eski_manifesti_sil(k);
       k = { durum: 'yok', neden: 'yerel kaynak kuruludan eski (' + karar.surum + ')' };
     } else {
       GUNCELLEME_DURUM.durum = 'yok';
@@ -1523,6 +1541,7 @@ async function guncelleme_denetle(elle) {
   // 2b) GitHub Release uygulama kanalı (yerel klasörde paket yoksa)
   // -------------------------------------------------------------------------
   let githubGuncel = null;
+  let githubHata = null;
   if (k.durum !== 'var') {
     try {
       const gh = await github_app_guncelleme_kontrol();
@@ -1535,9 +1554,15 @@ async function guncelleme_denetle(elle) {
         guncelleme_menuyu_guncelle();
         return { durum: 'yeni', surum: gh.surum, kaynak: gh.kaynak };
       }
-      if (gh && gh.durum === 'hata') gl('güncelleme: GitHub app kanalı hata — ' + gh.neden);
+      if (gh && gh.durum === 'hata') {
+        githubHata = gh.neden || 'GitHub kanalı hatası';
+        gl('güncelleme: GitHub app kanalı hata — ' + githubHata);
+      }
       if (gh && gh.durum === 'yok') githubGuncel = gh.surum;
-    } catch (e) { gl('güncelleme: GitHub app kanalı istisnası — ' + ((e && e.message) || e)); }
+    } catch (e) {
+      githubHata = 'GitHub kanalı istisnası: ' + ((e && e.message) || e);
+      gl('güncelleme: ' + githubHata);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1560,12 +1585,13 @@ async function guncelleme_denetle(elle) {
     return { durum: 'yok', surum: githubGuncel };
   }
   gl('güncelleme: kaynak yok (yerel klasör yok, GitHub kanalı yeni sürüm bulamadı)');
-  GUNCELLEME_DURUM.hata = 'güncelleme kaynağı yok';
+  const sonNeden = githubHata || 'güncelleme kaynağı yok';
+  GUNCELLEME_DURUM.hata = sonNeden;
   GUNCELLEME_DURUM.durum = 'hata';
   if (elle) { try { dialog_yerine_bildirim('Güncelleme kaynağı yok',
-    'Kurulabilir AppImage paketi yok — ' + k.neden + '. Klasör: ' + guncelleme_klasoru()); } catch { } }
+    'Kurulabilir AppImage paketi yok — ' + (githubHata || k.neden || 'bilinmeyen neden') + '. Klasör: ' + guncelleme_klasoru()); } catch { } }
   guncelleme_menuyu_guncelle();
-  return { durum: 'yok', neden: 'güncelleme kaynağı yok' };
+  return { durum: 'yok', neden: sonNeden };
 }
 
 // Modal ileti kutusu yerine bildirim (pencere yoksa da çalı¸sr)
@@ -2569,7 +2595,10 @@ function destek_bilgisi_metni() {
   satirlar.push('kaynak: ' + (process.env.ARENA_KAYNAK_ID || '(gömülü değil)'));
   satirlar.push('veri: ' + app.getPath('userData'));
   satirlar.push('günlük: ' + (GUNLUK_YOL || gunluk_dosyasi()));
-  satirlar.push('güncelleme: ' + (GUNCELLEME_DURUM && GUNCELLEME_DURUM.durum ? GUNCELLEME_DURUM.durum : '?'));
+  let guncellemeSatiri = (GUNCELLEME_DURUM && GUNCELLEME_DURUM.durum ? GUNCELLEME_DURUM.durum : '?');
+  if (GUNCELLEME_DURUM && GUNCELLEME_DURUM.sonDenetim) guncellemeSatiri += ' (son denetim ' + GUNCELLEME_DURUM.sonDenetim + ')';
+  if (GUNCELLEME_DURUM && GUNCELLEME_DURUM.hata) guncellemeSatiri += ' — ' + GUNCELLEME_DURUM.hata;
+  satirlar.push('güncelleme: ' + guncellemeSatiri);
   try {
     const g = cekmece_gorunurlugu_olc();
     satirlar.push('çekmece: ' + (g.durum === 'var' ? 'görünür (SNI sunucusu var)'
@@ -5677,7 +5706,7 @@ function selftest_calistir() {
         // 'ana pencere görünür' asıl bölümde ölçülüyor (tekrar etmesin)
         kontrol('webview kancası: kayıtlı (modül seviyesi)',
           app.listenerCount('web-contents-created') > 0);
-        kontrol('sertifika kancası: kayıtlı', app.listenerCount('certificate-error') > 0);
+        kontrol('zayif', typeof sag_tik_bagla === 'function'); kontrol('sertifika kancası: kayıtlı', app.listenerCount('certificate-error') > 0);
         kontrol('çökme kurtarma kancası: kayıtlı', app.listenerCount('render-process-gone') > 0);
       }
 

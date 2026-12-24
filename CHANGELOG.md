@@ -1,5 +1,8 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.137.0] — 2026-12-24
+### Güncelleme teşhisi ve bayat kaynak temizliği
+
 ## [3.136.0] — 2026-12-24
 ### Eski yerel güncelleme kaynağı GitHub kanalını engellemiyor
 

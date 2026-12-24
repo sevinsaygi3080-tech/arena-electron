@@ -124,3 +124,16 @@ jobs:
             "sha256:$YEREL") echo "digest dogrulandi: $YEREL" ;;
             *) echo "DIGEST UYUSMAZLIKU: yerel=$YEREL uzak=$UZAK"; exit 1 ;;
           esac
+
+      - name: Eski release'leri buda (son 3 kalsin)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq 'sort_by(.created_at) | reverse | .[3:] | .[].id' |
+          while read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/$id"
+            echo "eski release silindi: $id"
+          done

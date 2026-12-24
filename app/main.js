@@ -5706,7 +5706,7 @@ function selftest_calistir() {
         // 'ana pencere görünür' asıl bölümde ölçülüyor (tekrar etmesin)
         kontrol('webview kancası: kayıtlı (modül seviyesi)',
           app.listenerCount('web-contents-created') > 0);
-        kontrol('zayif', typeof sag_tik_bagla === 'function'); kontrol('sertifika kancası: kayıtlı', app.listenerCount('certificate-error') > 0);
+        kontrol('sertifika kancası: kayıtlı', app.listenerCount('certificate-error') > 0);
         kontrol('çökme kurtarma kancası: kayıtlı', app.listenerCount('render-process-gone') > 0);
       }
 

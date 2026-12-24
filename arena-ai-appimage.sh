@@ -36,7 +36,7 @@ set -o pipefail
 ELECTRON_SURUM_VARSAYILAN="45.7.0"
 ELECTRON_SURUM="${ELECTRON_SURUM:-$ELECTRON_SURUM_VARSAYILAN}"
 # v3.98 — SÜRÜM TEK KAYNAK: alttaki satır tek gerçek; SURUM ondan türer.
-BETIK_SURUM="3.132.0"
+BETIK_SURUM="3.133.0"
 SURUM_VARSAYILAN="$BETIK_SURUM"
 if [ -z "${SURUM:-}" ]; then SURUM="$SURUM_VARSAYILAN"; fi
 # Varsayilan surumun resmi sha256 si (v45.7.0, SHASUMS256.txt). Baska surumde kullanilmaz.
@@ -329,7 +329,7 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, clipboard, shell, session, 
 const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
-const https = require('node:https');    // v3.61: uzak guncelleme aynasi
+const https = require('node:https');    // uzak HTTP (GitHub Release indir)
 const os = require('node:os');
 const crypto = require('node:crypto');   // minisign dogrulamasi (v3.53)
 const indirmeYonetici = require('./indirme-yonetici');   // mini indirme yoneticisi (v3.62)
@@ -939,7 +939,7 @@ try { guncelleme_anahtarini_ayarla(ARENA_GENEL_ANAHTAR); } catch { }
 // v3.105'e kadar Electron surumu UYGULAMA deposunun en son etiketinden okunuyordu:
 // kendi deponuza v3.100.0 etiketi koydugunuzda "en son surum 3.100.0" oluyor,
 // 45.4.1'den ESKI sayiliyor ve calisma zamani yukseltmesi HIC tetiklenmiyordu.
-// v3.111: uygulama kanali YEREL (imzali paket) + Drive aynasi; uzak GitHub
+// v3.111: uygulama kanali YEREL (imzali paket) + GitHub Release
 // kanali yok. Bu kanal tek uzak kaynaktir: resmî Electron release'leri.
 const ARENA_ELECTRON_REPO = process.env.ARENA_ELECTRON_REPO || '__ARENA_ELECTRON_REPO__';
 function electron_kanali_acik_mi() {
@@ -1505,7 +1505,7 @@ async function electron_bilgi_getir(elle) {
 
 // v3.111 — NOT: 'guncelleme_github_denetle' ve 'guncelleme_github_indir'
 // KALDIRILDI (GitHub uygulama kanali yok; bkz. ARENA_GITHUB_REPO kaldirma
-// gerekcesi yukarida). zsync_indir araci kaldi: uzak ayna/yayin .zsync
+// gerekcesi yukarida). zsync_indir araci kaldi: .zsync delta
 // uretmeye devam ediyor, elle delta guncelleme icin kullanilabilir.
 
 function zsync_indir(zsyncUrl, hedef, tohum) {
@@ -1670,7 +1670,7 @@ function guncelleme_bildir_ve_sor(hemen) {
   }
 }
 
-// v3.125.1 — GitHub Release uygulama kanalı (Drive aynası ve yerel klasör
+// v3.125.1 — GitHub Release uygulama kanalı (yerel klasör
 // yetersiz kaldığında). Uygulama AppImage'ını en son release'den çeker,
 // sha256 doğrular (release asset digest), guncelleme klasörüne kaydeder.
 async function github_app_guncelleme_kontrol() {
@@ -1780,7 +1780,7 @@ async function guncelleme_denetle(elle) {
   // v3.111 — ESKI "1) GitHub release" BLOGU KALDIRILDI. Uzak arena deposu
   // yok; kanal yalniz gurultu ('GitHub'de yeni surum var: 45.5.0') ve
   // bosuna asset taramasi uretiyordu. Sira artik: 1) yerel klasor,
-  // 2) Drive aynasi. (Calisma zamani Electron kanali 0) adiminda, bagimsiz.)
+  // 2) (eski Drive aynası kaldırıldı)
 
   // -------------------------------------------------------------------------
   // 2) Yerel klasor (AppImage guncelleme paketi icin kaynak)
@@ -1839,7 +1839,7 @@ async function guncelleme_denetle(elle) {
   }
 
   // -------------------------------------------------------------------------
-  // 3) Drive aynasi (yerel klasor yoksa) — devre dışı (ayna_acik_mi false)
+  // 3) (eski Drive aynası kaldırıldı)
   // -------------------------------------------------------------------------
   // v3.128.1 — Drive aynası kaldırıldı; kaynak yalnız GitHub + yerel klasör.
   GUNCELLEME_DURUM.bulunan = null;

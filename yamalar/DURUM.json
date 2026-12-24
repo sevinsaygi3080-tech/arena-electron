@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-24T01:18:50.620Z",
+  "tarih": "2026-12-24T04:41:34.459Z",
   "yigin": [
     1,
     2,
@@ -50,24 +50,24 @@
       "md5": "e0a35ec7999b86bd70cfe2bfc90b1507"
     },
     "CHANGELOG.md": {
-      "boyut": 42303,
-      "md5": "be9aff82bee3312c18bf4c4269e2b241"
+      "boyut": 42393,
+      "md5": "0b70b8132a4020a29c313a76b6cf0b17"
     },
     "app/main.js": {
-      "boyut": 317073,
-      "md5": "9050dc0ab9f3217b574ec65f65c692a8"
+      "boyut": 316965,
+      "md5": "64e840e6bc7cd4f27d8952bacc60b03c"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 430634,
-      "md5": "14c489523a68c23fd8d1a9fed82a863a"
+      "boyut": 430526,
+      "md5": "5c9ac83d61fab28eb58e48f56efe78f6"
     },
     "derle-kapisi.sh": {
       "boyut": 13543,
       "md5": "6d59f8fa6cdd4244e2f403cd2ed68141"
     },
     "guncelleme-imzala.sh": {
-      "boyut": 7701,
-      "md5": "1bd652fa554b5260b5ebd262e9a4d9b5"
+      "boyut": 6575,
+      "md5": "ec55fb36d16e3626c608a4c85f8fd46c"
     },
     "guncelleme-yayinla.sh": {
       "boyut": 7908,

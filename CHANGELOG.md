@@ -1,5 +1,8 @@
 # Changelog — Arena AI Electron AppImage
 
+## [3.139.0] — 2026-12-26
+### Sürüm artıriyor (v3.139.0)
+
 ## [3.138.0] — 2026-12-25
 ### Sürüm artıriyor (v3.138.0)
 

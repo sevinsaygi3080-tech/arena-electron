@@ -546,12 +546,8 @@ if (pak) {
   // main.js: derleme yer tutucuları GERÇEK değerlerle değiştirir → iddia,
   // "yer tutucular doldurulmuş kaynak == paket" (sondaki boş satır normalize).
   const alan = (re) => { const m = re.exec(pak); return m ? m[1] : null; };
-  const anahtarId = alan(/const ARENA_AYNA_MANIFEST_ID = '([^']*)';/);
-  const imzaId = alan(/const ARENA_AYNA_MANIFEST_IMZA_ID = '([^']*)';/);
   const eRepo = alan(/const ARENA_ELECTRON_REPO = process\.env\.ARENA_ELECTRON_REPO \|\| '([^']*)';/);
   let beklenen = main;
-  if (anahtarId !== null) beklenen = beklenen.split('__ARENA_AYNA_MANIFEST_ID__').join(anahtarId);
-  if (imzaId !== null) beklenen = beklenen.split('__ARENA_AYNA_MANIFEST_IMZA_ID__').join(imzaId);
   if (eRepo !== null) beklenen = beklenen.split('__ARENA_ELECTRON_REPO__').join(eRepo);
   const kirp = (t) => t.replace(/\s+$/, '');
   kontrol('app/main.js ile paketlenmiş main.js BİREBİR AYNI (yer tutucular doldurulmuş)',

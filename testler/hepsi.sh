@@ -136,6 +136,7 @@ kos_node guncelleme-bildirim testler/guncelleme-bildirim-test.js
 kos_node electron-devir testler/electron-devir-test.js
 kos_node github-guncelleme testler/github-guncelleme-test.js
 kos_node guncelleme-guncel testler/guncelleme-guncel-test.js
+kos_node guncelleme-sorun testler/guncelleme-sorun-test.js
 
 # Gerçek devir testi Electron + derlenmiş AppImage ister (ağır, ~1 dk).
 # v3.124.0: Drive aynası ve yerel depo yayını kullanımdan kaldırıldı —

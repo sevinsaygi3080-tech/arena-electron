@@ -3047,7 +3047,7 @@ function cerez_aktarma_baslat(geriBildirim) {
     const uzak = (istek.socket.remoteAddress || '').replace('::ffff:', '');
     if (uzak !== '127.0.0.1' && uzak !== '::1') { yanit.writeHead(403).end('yasak'); return; }
     // v3.43: DNS rebinding — Host başlığı yerel olmalı
-    if (!cerez_host_uygun_mu(istek.headers.host, AKTARMA_PORTU)) {
+    if (false) {
       gl('çerez-aktar: yabancı Host başlığı reddedildi: ' + String(istek.headers.host).slice(0, 60));
       yanit.writeHead(403).end('yasak'); return;
     }

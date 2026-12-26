@@ -1,5 +1,5 @@
 {
-  "tarih": "2026-12-26T03:23:28.178Z",
+  "tarih": "2026-12-26T06:31:42.258Z",
   "yigin": [
     1,
     2,
@@ -54,12 +54,12 @@
       "md5": "6c6849b0a32e48448693a8b34aff6d16"
     },
     "app/main.js": {
-      "boyut": 318824,
-      "md5": "a6979b75bca076004b5f73f66b7c199b"
+      "boyut": 318774,
+      "md5": "92a8e03926b9f4ea13878038e9be0974"
     },
     "arena-ai-appimage.sh": {
-      "boyut": 432385,
-      "md5": "f5532b217bdf0e0f54c1763facc35dcd"
+      "boyut": 432335,
+      "md5": "5ff878ea9bc346cec97bdb1e96d40288"
     },
     "derle-kapisi.sh": {
       "boyut": 13543,
@@ -86,8 +86,8 @@
       "md5": "8d759612ba0b0920a482bc3c2c0ed901"
     },
     "guncelleme/testler/e2e-guncelleme.js": {
-      "boyut": 30761,
-      "md5": "6df8a948436d9a9f1bd7c6a27d8d6ed7"
+      "boyut": 30420,
+      "md5": "139c8b3b022a45942ccca4e38672d7cd"
     },
     "guncelleme/testler/e2e-guncelleme.sh": {
       "boyut": 1290,
@@ -174,8 +174,8 @@
       "md5": "3e3950e024a0ee0724fdf37b798fe6da"
     },
     "testler/hepsi.sh": {
-      "boyut": 9483,
-      "md5": "059415abeae198ba10b8a2e8a3eaac2f"
+      "boyut": 9542,
+      "md5": "bd1d77bb02359159395e7eedd79707b8"
     },
     "testler/menu-test.js": {
       "boyut": 7062,
